@@ -101,7 +101,8 @@ async def run(work):
     for folder,config in configs.items():
         (work/'plugins'/folder/'config.toml').write_text(tomli_w.dumps(config),encoding='utf-8')
     (work/'behavior.json').write_text(json.dumps({'enabled':True, 'life_provider':{'plugin_id':LIFE,'api':'evaluate_behavior','version':'1','protocol':'decision_v1'},'targets':[{
-        'platform':'qq','account_id':'123456789','scope':None,'chat_type':'group','target_id':'987654321',
+        'platform':'qq','account_id':'123456789','scope':None,'chat_type':'group',
+        'target_id':'*' if os.environ.get('MAIBOT_COMMUNITY_TEST')=='1' else '987654321',
         'providers':['life','hush'],'autonomous_plugins':[PROBE,POKE,CATEYE,ADAPTER,HUSH]+(['chartyr.maiwork'] if os.environ.get('MAIWORK_TEST')=='1' else [])}]}),encoding='utf-8')
     if weave:
         behavior=json.loads((work/'behavior.json').read_text())

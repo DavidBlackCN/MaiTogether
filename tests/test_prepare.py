@@ -72,14 +72,15 @@ def test_instance_upgrade_keeps_user_files_and_rerun_needs_no_source(setup):
         (dest / name).write_bytes(data)
     (dest / 'config.toml').write_text('port = 42')
     (dest / 'data.db').write_bytes(b'keep')
-    result = prepare.prepare(host, apply=True, adapter_source=host, account='111', groups=['222', '333', '222'])
+    result = prepare.prepare(host, apply=True, adapter_source=host, account='111', exclude_groups=['222', '333', '222'])
     assert result['adapter_changed'] and result['config_created']
     assert (Path(result['instance_backup']) / 'adapter/plugin.py').read_bytes() == original['plugin.py']
     config = Path(result['config'])
     from test_policy import BehaviorPolicy
     policy = BehaviorPolicy(json.loads(config.read_bytes()))
     assert [(t['chat_type'], t['account_id'], t['target_id']) for t in policy.targets] == [
-        ('group', '111', '222'), ('group', '111', '333'), ('space', '111', '111')]
+        ('group', '111', '*'), ('space', '111', '111')]
+    assert policy.targets[0]['excluded_groups'] == ['222', '333']
     assert policy.management == [] and policy.targets[0]['cross_target_plugins'] == []
     config.write_bytes(b'{"enabled":false}')
     result = prepare.prepare(host, apply=True)
@@ -109,7 +110,7 @@ def test_refuses_conflicts_before_writing_host(setup, issue):
         dest.rename(host / 'plugins/MaiBot-SnowLuma-Adapter')
     with pytest.raises(ValueError):
         prepare.prepare(host, apply=True, adapter_source=host, account='111',
-                        groups=['x' if issue == 'invalid_account' else '222'])
+                        exclude_groups=['x' if issue == 'invalid_account' else '222'])
     assert not (host / 'host.py').exists()
     assert not (host / 'config/behavior_control.json').exists()
 
@@ -123,7 +124,7 @@ def test_failure_in_last_step_restores_host_and_new_instance(setup, monkeypatch)
         apply(self, backup, rollback)
     monkeypatch.setattr(Update, 'apply', fail_config)
     with pytest.raises(OSError, match='disk error'):
-        prepare.prepare(host, apply=True, adapter_source=host, account='111', groups=['222'])
+        prepare.prepare(host, apply=True, adapter_source=host, account='111')
     assert not list(host.iterdir())
 
 
@@ -141,7 +142,7 @@ def test_failed_upgrade_restores_existing_connector(setup, monkeypatch):
         apply(self, backup, rollback)
     monkeypatch.setattr(Update, 'apply', fail_config)
     with pytest.raises(OSError, match='disk error'):
-        prepare.prepare(host, apply=True, adapter_source=host, account='111', groups=['222'])
+        prepare.prepare(host, apply=True, adapter_source=host, account='111')
     assert (dest / 'plugin.py').read_bytes() == original['plugin.py']
     assert (dest / 'config.toml').read_bytes() == b'keep'
     assert not (dest / 'extra.py').exists() and not (host / 'host.py').exists()
@@ -153,5 +154,13 @@ def test_failed_adapter_verification_does_not_write_host(setup, monkeypatch):
         raise ValueError('hash mismatch')
     monkeypatch.setattr(prepare, 'assemble', broken_source)
     with pytest.raises(ValueError, match='hash mismatch'):
-        prepare.prepare(host, apply=True, adapter_source=host, account='111', groups=['222'])
+        prepare.prepare(host, apply=True, adapter_source=host, account='111')
     assert not list(host.iterdir())
+
+
+def test_first_install_with_only_account(setup):
+    host, _ = setup
+    result = prepare.prepare(host, apply=True, adapter_source=host, account='111')
+    group, space = json.loads(Path(result['config']).read_bytes())['targets']
+    assert (group['target_id'], group['excluded_groups']) == ('*', [])
+    assert (space['chat_type'], space['target_id']) == ('space', '111')

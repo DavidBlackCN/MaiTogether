@@ -47,6 +47,29 @@ async def ticket(p):
     return await p.prepare(ADAPTER, {'action': 'send_poke', 'route': ROUTE, 'connection': 'one', 'digest': 'same'})
 
 
+def test_group_default_is_scoped_and_specific_rule_wins():
+    default = {**ROUTE, 'target_id': '*', 'providers': ['life', 'hush']}
+    specific = {**ROUTE, 'providers': ['hush']}
+    for targets in ([default, specific], [specific, default]):
+        p = BehaviorPolicy({'enabled': True, 'targets': targets})
+        assert p.target(ROUTE) == specific
+        assert p.target({**ROUTE, 'target_id': '555'}) == default
+        for mismatch in ({'scope': 'other'}, {'account_id': '222'}, {'platform': 'other'},
+                         {'chat_type': 'private'}, {'chat_type': 'space'}, {'target_id': ''}):
+            assert p.target({**ROUTE, **mismatch}) is None
+
+
+@pytest.mark.asyncio
+async def test_excluded_group_skips_only_provider_checks():
+    p = policy()
+    p.targets[0].update(target_id='*', excluded_groups=[ROUTE['target_id']])
+    t = await ticket(p)
+    result = await p.final(ADAPTER, {**t, 'connection': 'one', 'digest': 'same'})
+    assert result['allowed'] and p.actions[t['reference']]['provider_calls'] == 0
+    p.targets[0]['autonomous_plugins'] = []
+    assert (await ticket(p))['reason'] == 'BEHAVIOR_BACKGROUND_TARGET_DENIED'
+
+
 @pytest.mark.asyncio
 async def test_one_final_check_and_quota_under_concurrency():
     p = policy()

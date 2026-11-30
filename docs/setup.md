@@ -5,16 +5,16 @@
 ## 启用生活、身份和群静音
 
 1. 按 [MaiWeave](plugins/maiweave.md) 设置角色与作息，在 [MaiIdentity](plugins/maiidentity.md) 填自己的管理员账号，让 [MaiHush](plugins/maihush.md) 使用这份名单。
-2. 启动 MaiBot，确认三个插件和 SnowLuma 连接器已加载。在安装时指定的群正常聊天，再用管理员账号发送 `/maihush mute 1m`，观察群静音和恢复发言。
+2. 启动 MaiBot，确认三个插件和 SnowLuma 连接器已加载。在任意启用了检查的群正常聊天，再用管理员账号发送 `/maihush mute 1m`，观察群静音和恢复发言。
 3. 从[插件清单](plugins.md)选择其他插件。增加插件无需重新安装程序修改。
 
-安装器创建的配置包含所填的群和机器人自己的 QQ 空间。以后增加受管群，在实例的 `config/behavior_control.json` 中复制一个 `group` 项，修改 `target_id` 后重启。MaiHush 默认管理全部 QQ 群。只有选用 Hush 群白名单时才需要在 Hush 再加群号，并留意排除名单。私聊、多账号和后台权限见[更多配置](configuration.md)。
+首次安装默认检查所有 QQ 群。以后想排除某个群，在实例的 `config/behavior_control.json` 中把群号填入 `excluded_groups`，再重启该实例。机器人自己的 QQ 空间单独检查生活状态。私聊、多账号和已有配置的设置见[更多配置](configuration.md)。
 
 ## 从成品包安装
 
 先停机备份。用包内的 `host/` 运行 MaiBot，并指定原来的实例目录。将包内 `plugins/` 中需要的插件和 `adapter/` 连接器装入实例的 `plugins/`。每个插件只保留一份；已有连接器请保留原配置和数据，先备份再替换代码。
 
-已有 `config/behavior_control.json` 时继续使用。首次设置可从 `maintenance/behavior_control.example.json` 复制到该路径，将 `123456789` 替换成机器人 QQ，`987654321` 替换成受管群号，再按上节启用核心插件。使用离线导出目录时，示例在导出目录顶层。
+已有 `config/behavior_control.json` 时继续使用。首次设置可从 `maintenance/behavior_control.example.json` 复制到该路径，将其中的 `123456789` 全部替换成机器人 QQ，再按上节启用核心插件。使用离线导出目录时，示例在导出目录顶层。
 
 ## 更新与恢复
 

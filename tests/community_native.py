@@ -119,6 +119,13 @@ async def run_cases(values):
         await c.sleeping()
         await blocked_state('sleep_blocks_automatic_and_tool_reactions_and_text')
         before=len(c.writes)
+        policy.targets[0]['excluded_groups']=['987654321']
+        try:
+            await reaction()
+            mark('excluded_group_allows_reaction_while_sleeping',before,1)
+        finally:
+            del policy.targets[0]['excluded_groups']
+        before=len(c.writes)
         policy.enabled=False
         try:
             await incoming();await reaction()

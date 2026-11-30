@@ -37,7 +37,7 @@ python tools/build.py --host-source ../upstream/MaiBot --adapter-source ../upstr
 python tools/prepare.py --host ../MaiBot --adapter-source ../upstream/MaiBot-SnowLuma-Adapter --output ../MaiTogether-ready
 ```
 
-此模式只检查 Host，并导出连接器与配置示例。可重复使用内容与本版一致的导出目录。只安装 Host 可用 `python tools/install.py --host ../MaiBot --apply`。普通安装要在脚本中传入账号和群号时，可给快速开始命令加 `--account 123456789 --groups 987654321 876543210`。
+此模式只检查 Host，并导出连接器与配置示例。可重复使用内容与本版一致的导出目录。只安装 Host 可用 `python tools/install.py --host ../MaiBot --apply`。无人值守安装时，在快速开始命令后加 `--account 123456789` 即可。需要排除群时再加 `--exclude-groups 987654321 876543210`。
 
 ## 跟进官方稳定版
 

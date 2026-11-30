@@ -2431,7 +2431,7 @@
   "src/plugin_runtime/behavior_policy/life.py": "ef4f0a410c8591d97f0aa1a09b2b4fd5722111974be97a19a4decec318edcd30",
   "src/plugin_runtime/behavior_policy/platform.py": "4ac7a8551890a5b7035478a8199d86255174f616b1cd6e72c487bf768732faf7",
   "src/plugin_runtime/behavior_policy/runner.py": "65e354572bc59e149d99c125027efa6f87e2a478073a6b0ec01b95f1f6d5d5d8",
-  "src/plugin_runtime/behavior_policy/runtime.py": "dbc8fa8a824e5f14de681921fb34631ea2332cf755149a215469043bdb2e7444",
+  "src/plugin_runtime/behavior_policy/runtime.py": "261806c0cf706c4a574dbf4d24fe5e26fac844f8db75a9bf20ad6b9e33255311",
   "src/plugin_runtime/builtin_adapter_migration.py": "3a57146c9f8c78d770562cd63ba80c6de8fe125f843dc3bbc0a9d8a0666608ce",
   "src/plugin_runtime/capabilities/__init__.py": "f98dffccc7c2bc501ec115fde13bfda3a055d173927101934199d0eee0d4c8b5",
   "src/plugin_runtime/capabilities/components.py": "5526e540f46c1fea33e267995ec1eb3a67ba47b67c303e5913c5c95a61ef7165",

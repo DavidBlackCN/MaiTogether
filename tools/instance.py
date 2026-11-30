@@ -59,27 +59,27 @@ def plan_adapter(dest, staged, files, source, pin):
     return Update(dest, staged, before)
 
 
-def plan_config(instance, staged, account, groups):
+def plan_config(instance, staged, account, excluded_groups):
     config = instance / 'config/behavior_control.json'
     override = os.environ.get('MAIBOT_BEHAVIOR_CONFIG')
     if override and Path(override).resolve() != config:
         raise ValueError(f'正在使用自定义配置 {override}。请使用 --output 手工部署。')
     if local_bytes(instance, 'config/behavior_control.json') is not None:
         return None
-    if not account or not groups or any(not n.isascii() or not n.isdecimal() or int(n) == 0
-                                         for n in [account, *groups]):
-        raise ValueError('首次配置请提供机器人 QQ 和至少一个群号（--account 和 --groups）')
+    if not account or not account.isascii() or not account.isdecimal() or account.startswith('0'):
+        raise ValueError('首次配置请提供有效的机器人 QQ 号（--account）')
+    excluded_groups = excluded_groups or []
+    if any(not n.isascii() or not n.isdecimal() or n.startswith('0') for n in excluded_groups):
+        raise ValueError('排除的群号必须是有效的 QQ 群号（--exclude-groups）')
     example = json.loads((CONTROL / 'behavior_control.example.json').read_text(encoding='utf-8'))
-    targets = []
     for target in example['targets']:
         target['account_id'] = account
         if target['chat_type'] == 'group':
-            targets.extend(dict(target, target_id=number) for number in dict.fromkeys(groups))
+            target['excluded_groups'] = list(dict.fromkeys(excluded_groups))
         elif target['chat_type'] == 'space':
-            targets.append(dict(target, target_id=account))
+            target['target_id'] = account
         else:
             raise ValueError('无法初始化示例中的会话类型：' + target['chat_type'])
-    example['targets'] = targets
     name = 'config/behavior_control.json'
     path = staged / name
     path.parent.mkdir(parents=True)

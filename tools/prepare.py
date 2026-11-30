@@ -39,12 +39,12 @@ def verified_export(output, pin):
     return True
 
 
-def prepare(host, output=None, *, apply=False, instance=None, adapter_source=None, account=None, groups=None):
+def prepare(host, output=None, *, apply=False, instance=None, adapter_source=None, account=None, exclude_groups=None):
     host = host.resolve()
     pin = baseline()['adapter']
     if output is not None:
         output = output.resolve()
-        if instance is not None or account or groups or output.is_relative_to(host):
+        if instance is not None or account or exclude_groups is not None or output.is_relative_to(host):
             raise ValueError('--output 仅用于主程序目录之外的离线输出，不能同时设置实例或账号')
         reuse = verified_export(output, pin)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +67,7 @@ def prepare(host, output=None, *, apply=False, instance=None, adapter_source=Non
         if instance:
             dest = adapter_directory(instance)
             reuse = installed_adapter(dest)
-            config_plan = plan_config(instance, work / 'instance', account, groups)
+            config_plan = plan_config(instance, work / 'instance', account, exclude_groups)
         if not reuse:
             source = adapter_source or work / 'official-adapter'
             if adapter_source is None:
@@ -115,15 +115,17 @@ def main():
     mode.add_argument('--output', type=Path, help='仅导出连接器和配置示例，适合手工安装')
     parser.add_argument('--apply', action='store_true', help='停机后安装，省略时只检查或导出')
     parser.add_argument('--account', help='首次配置的机器人 QQ 号')
-    parser.add_argument('--groups', nargs='+', help='首次配置的一个或多个群号，用空格分隔')
+    parser.add_argument('--exclude-groups', nargs='*', help='跳过睡眠和静音检查的 QQ 群号，默认所有群都检查')
     parser.add_argument('--adapter-source', type=Path, help='使用已有的官方连接器 Git 仓库，省去下载')
     args = parser.parse_args()
     try:
         if args.output is None and sys.stdin.isatty():
             instance = args.instance or Path(os.environ.get('MAIBOT_INSTANCE_DIR', args.host))
             if not (instance / 'config/behavior_control.json').exists():
-                args.account = args.account or input('机器人 QQ 号：').strip()
-                args.groups = args.groups or input('受管理的群号（多个用空格分隔）：').split()
+                if not args.account:
+                    args.account = input('机器人 QQ 号：').strip()
+                    if args.exclude_groups is None:
+                        args.exclude_groups = input('哪些群跳过睡眠和静音检查？直接回车表示所有群都检查，多个群号用空格分隔：').split()
         result = prepare(**vars(args))
     except (ValueError, OSError, EOFError, subprocess.SubprocessError) as exc:
         parser.exit(1, f'安装检查失败：{exc}\n')
@@ -140,8 +142,7 @@ def main():
     for path in dict.fromkeys(result[key] for key in ('backup', 'instance_backup') if key in result):
         print('备份：' + path)
     if args.output is None and args.apply:
-        target = f'群 {args.groups[0]} ' if result['config_created'] else '配置中指定的群'
-        print(f'按 docs/setup.md 安装核心插件，启动后到{target}检查静音和恢复。')
+        print('按 docs/setup.md 安装核心插件，启动后到启用了检查的群里测试静音和恢复。')
 
 
 if __name__ == '__main__':

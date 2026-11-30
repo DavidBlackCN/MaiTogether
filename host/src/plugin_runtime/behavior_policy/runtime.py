@@ -31,11 +31,6 @@ def route_from_message(message):
                 target_id=str(group.get('group_id') or additional.get('platform_io_target_user_id') or ''))
 
 
-def route_matches(expected, actual):
-    return all((expected.get(k) or None) == (actual.get(k) or None)
-               for k in ('platform', 'account_id', 'scope', 'chat_type', 'target_id'))
-
-
 class BehaviorPolicy:
     def __init__(self, config=None):
         if config is None:
@@ -60,6 +55,16 @@ class BehaviorPolicy:
             key=tuple(target.get(k) or None for k in ('platform','account_id','scope','chat_type','target_id'))
             if key in seen: raise ValueError('Duplicate behavior target')
             seen.add(key)
+            if target['target_id'] == '*':
+                if target['platform'] != 'qq' or target['chat_type'] != 'group':
+                    raise ValueError('Only QQ group targets support *')
+                excluded = target.get('excluded_groups', [])
+                if not isinstance(excluded, list) or any(
+                    not isinstance(n, str) or not n.isascii() or not n.isdecimal() or n.startswith('0') for n in excluded
+                ):
+                    raise ValueError('excluded_groups must contain QQ group numbers as strings')
+            elif 'excluded_groups' in target:
+                raise ValueError('excluded_groups requires a QQ group target with target_id *')
             target['providers'] = self.life.normalize(target['providers'])
             if target['chat_type'] == 'space' and (target['platform'] != 'qq'
                     or target['target_id'] != target['account_id'] or target['providers'] != ['life']):
@@ -69,7 +74,18 @@ class BehaviorPolicy:
         self.manager = None
 
     def target(self, route):
-        return next((item for item in self.targets if route_matches(item, route)), None)
+        group_default = None
+        target_id = route.get('target_id')
+        for item in self.targets:
+            if any((item.get(k) or None) != (route.get(k) or None)
+                   for k in ('platform', 'account_id', 'scope', 'chat_type')):
+                continue
+            if item['target_id'] == '*':
+                if target_id:
+                    group_default = item
+            elif item['target_id'] == target_id:
+                return item
+        return group_default
 
     @property
     def behavior_enabled(self):
@@ -219,7 +235,8 @@ class BehaviorPolicy:
             route=route, stream_id=stream, category=kind, action=name, origin=origin,
             connection=args.get('connection'), digest=args.get('digest'), text_digest=args.get('text_digest', ''),
             message_id=output.get('message_id', ''), state='prepared', expires=now+120,
-            providers=target['providers'] if target else [], results=invocation.results if invocation else [],
+            providers=target['providers'] if target and route['target_id'] not in target.get('excluded_groups', ()) else [],
+            results=invocation.results if invocation else [],
             authority=invocation if kind == 'management' else None)
         return {'allowed': True, 'reference': reference, 'state': 'not_submitted'}
 
