@@ -2,6 +2,8 @@
 
 从官方源码安装请看 [README 快速开始](../README.md#快速开始)。安装器会把 QQ 连接器放进所选实例的 `plugins/`，并在首次配置时创建 `config/behavior_control.json`。已有连接器可以沿用原目录名、`config.toml`、地址和端口。
 
+若 WebUI 看不到已安装的插件，可以在宿主工作区运行 `maibot host list --directory .`，查看所选 Bot 的 `directory`。该目录下的 `plugins/` 才是这个 Bot 的插件目录。如果此前装到了源码根目录，停机后重跑快速安装，选中正确的 Bot，再按需将原连接器配置复制到目标实例。其他社区插件请在 WebUI 切到同一个 Bot 后安装。
+
 ## 启用生活、身份和群静音
 
 1. 按 [MaiWeave](plugins/maiweave.md) 设置角色与作息，在 [MaiIdentity](plugins/maiidentity.md) 填自己的管理员账号，让 [MaiHush](plugins/maihush.md) 使用这份名单。

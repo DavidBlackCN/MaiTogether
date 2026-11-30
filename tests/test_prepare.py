@@ -1,7 +1,9 @@
 """Exercise instance installs without network access or a running QQ account."""
 from pathlib import Path
+from contextlib import closing
 import hashlib
 import json
+import sqlite3
 import sys
 
 import pytest
@@ -15,7 +17,8 @@ from install import Update
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     host = tmp_path / 'host'
-    host.mkdir()
+    (host / 'config').mkdir(parents=True)
+    (host / 'config/bot_config.toml').write_text('[bot]')
     original = {'_manifest.json': json.dumps({'id': instance.ADAPTER_ID}).encode(),
                 'plugin.py': b'original\n'}
     patched = dict(original, **{'plugin.py': b'patched\n', 'extra.py': b'new\n'})
@@ -47,7 +50,7 @@ def test_export_check_then_apply_and_reuse(setup, tmp_path):
     output = tmp_path / 'ready'
     result = prepare.prepare(host, output, adapter_source=host)
     assert not result['installed'] and (output / 'adapter/plugin.py').exists()
-    assert not list(host.iterdir())
+    assert list(host.iterdir()) == [host / 'config']
     assert prepare.prepare(host, output, apply=True)['written']
     assert json.loads((output / 'install-result.json').read_bytes())['written']
     assert not prepare.prepare(host, output, apply=True)['written']
@@ -61,7 +64,7 @@ def test_existing_or_nested_output_is_rejected(setup, tmp_path):
     for target in (tmp_path, host / 'new'):
         with pytest.raises(ValueError):
             prepare.prepare(host, target, apply=True)
-    assert not list(host.iterdir())
+    assert list(host.iterdir()) == [host / 'config']
 
 
 def test_instance_upgrade_keeps_user_files_and_rerun_needs_no_source(setup):
@@ -125,7 +128,7 @@ def test_failure_in_last_step_restores_host_and_new_instance(setup, monkeypatch)
     monkeypatch.setattr(Update, 'apply', fail_config)
     with pytest.raises(OSError, match='disk error'):
         prepare.prepare(host, apply=True, adapter_source=host, account='111')
-    assert not list(host.iterdir())
+    assert list(host.iterdir()) == [host / 'config']
 
 
 def test_failed_upgrade_restores_existing_connector(setup, monkeypatch):
@@ -155,7 +158,7 @@ def test_failed_adapter_verification_does_not_write_host(setup, monkeypatch):
     monkeypatch.setattr(prepare, 'assemble', broken_source)
     with pytest.raises(ValueError, match='hash mismatch'):
         prepare.prepare(host, apply=True, adapter_source=host, account='111')
-    assert not list(host.iterdir())
+    assert list(host.iterdir()) == [host / 'config']
 
 
 def test_first_install_with_only_account(setup):
@@ -164,3 +167,59 @@ def test_first_install_with_only_account(setup):
     group, space = json.loads(Path(result['config']).read_bytes())['targets']
     assert (group['target_id'], group['excluded_groups']) == ('*', [])
     assert (space['chat_type'], space['target_id']) == ('space', '111')
+
+
+def register_bots(root, *directories):
+    (root / 'host').mkdir(parents=True)
+    with closing(sqlite3.connect(root / 'host/registry.sqlite3')) as db:
+        db.execute('CREATE TABLE bots (name TEXT, directory TEXT, initialization TEXT)')
+        for number, directory in enumerate(directories, 1):
+            folder = root / directory / 'config'
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / 'bot_config.toml').touch()
+            db.execute('INSERT INTO bots VALUES (?, ?, ?)', (f'Bot {number}', str(directory), 'initialized'))
+        db.commit()
+
+
+def test_install_uses_registered_bot_even_if_root_has_old_config(setup):
+    host, _ = setup
+    register_bots(host, 'bots/one')
+    (host / 'config/behavior_control.json').write_bytes(b'old root config')
+    result = prepare.prepare(host, apply=True, account='111', adapter_source=host)
+    bot = host / 'bots/one'
+    assert Path(result['config']) == bot / 'config/behavior_control.json'
+    assert (bot / 'plugins/MaiBot-SnowLuma-Adapter/plugin.py').is_file()
+    assert (host / 'host.py').is_file() and not (host / 'plugins').exists()
+    assert (host / 'config/behavior_control.json').read_bytes() == b'old root config'
+    with pytest.raises(ValueError, match='--workspace'):
+        instance.select_instance(host, instance=host)
+
+
+def test_multiple_bots_with_external_workspace(setup, tmp_path, monkeypatch):
+    host, _ = setup
+    workspace = tmp_path / 'workspace'
+    external = tmp_path / 'external bot'
+    register_bots(workspace, '.', external)
+    monkeypatch.setenv('MAIBOT_INSTANCE_DIR', str(workspace))
+    with pytest.raises(ValueError, match='--instance') as error:
+        prepare.prepare(host, apply=True, account='111', adapter_source=host)
+    assert str(external) in str(error.value) and not (host / 'host.py').exists()
+    assert instance.select_instance(host, instance=workspace) == workspace
+    assert instance.select_instance(host, instance=external) == external
+    monkeypatch.setattr('builtins.input', lambda prompt: '2')
+    result = prepare.prepare(host, workspace=workspace, interactive=True, apply=True, account='111', adapter_source=host)
+    assert Path(result['config']).parent.parent == external
+    assert not (workspace / 'plugins').exists()
+
+
+def test_uninitialized_workspace_or_broken_registry_never_falls_back(setup):
+    host, _ = setup
+    (host / 'config/bot_config.toml').unlink()
+    with pytest.raises(ValueError, match='初始化'):
+        prepare.prepare(host, apply=True, account='111', adapter_source=host)
+    (host / 'config/bot_config.toml').touch()
+    (host / 'host').mkdir()
+    (host / 'host/registry.sqlite3').write_bytes(b'broken')
+    with pytest.raises(ValueError, match='登记表'):
+        prepare.prepare(host, apply=True, account='111', adapter_source=host)
+    assert not (host / 'plugins').exists() and not (host / 'host.py').exists()

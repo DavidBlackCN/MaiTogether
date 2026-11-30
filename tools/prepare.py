@@ -11,7 +11,7 @@ import tempfile
 
 from assembly import CONTROL, assemble, baseline, hashes, lock_path
 from install import backup_path, host_result, installation_lock, plan_host
-from instance import adapter_directory, installed_adapter, plan_adapter, plan_config
+from instance import adapter_directory, installed_adapter, plan_adapter, plan_config, select_instance
 
 
 def fetch_adapter(target, pin):
@@ -39,19 +39,24 @@ def verified_export(output, pin):
     return True
 
 
-def prepare(host, output=None, *, apply=False, instance=None, adapter_source=None, account=None, exclude_groups=None):
+def prepare(host, output=None, *, apply=False, workspace=None, instance=None, adapter_source=None,
+            account=None, exclude_groups=None, interactive=False):
     host = host.resolve()
     pin = baseline()['adapter']
     if output is not None:
         output = output.resolve()
-        if instance is not None or account or exclude_groups is not None or output.is_relative_to(host):
+        if instance is not None or workspace is not None or account or exclude_groups is not None or output.is_relative_to(host):
             raise ValueError('--output 仅用于主程序目录之外的离线输出，不能同时设置实例或账号')
         reuse = verified_export(output, pin)
         output.parent.mkdir(parents=True, exist_ok=True)
     else:
-        instance = (instance or Path(os.environ.get('MAIBOT_INSTANCE_DIR', host))).resolve()
-        if not instance.is_dir() or (instance != host and not (instance / 'config').is_dir()):
-            raise ValueError(f'找不到已有 Bot 实例的 config 目录：{instance}')
+        instance = select_instance(host, workspace=workspace, instance=instance, interactive=interactive)
+        if interactive:
+            print(f'目标 Bot 目录：{instance}')
+            if not account and not (instance / 'config/behavior_control.json').exists():
+                account = input('机器人 QQ 号：').strip()
+                if exclude_groups is None:
+                    exclude_groups = input('哪些群跳过睡眠和静音检查？直接回车表示所有群都检查，多个群号用空格分隔：').split()
 
     with ExitStack() as stack:
         if apply:
@@ -111,7 +116,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', type=Path, required=True, help='官方 MaiBot Git 源码目录')
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--instance', type=Path, help='Bot 的实例目录，默认使用 MAIBOT_INSTANCE_DIR 或源码目录')
+    mode.add_argument('--workspace', type=Path, help='MaiBot 宿主工作区，对应 maibot run --directory')
+    mode.add_argument('--instance', type=Path, help='直接指定目标 Bot 的实例目录')
     mode.add_argument('--output', type=Path, help='仅导出连接器和配置示例，适合手工安装')
     parser.add_argument('--apply', action='store_true', help='停机后安装，省略时只检查或导出')
     parser.add_argument('--account', help='首次配置的机器人 QQ 号')
@@ -119,14 +125,7 @@ def main():
     parser.add_argument('--adapter-source', type=Path, help='使用已有的官方连接器 Git 仓库，省去下载')
     args = parser.parse_args()
     try:
-        if args.output is None and sys.stdin.isatty():
-            instance = args.instance or Path(os.environ.get('MAIBOT_INSTANCE_DIR', args.host))
-            if not (instance / 'config/behavior_control.json').exists():
-                if not args.account:
-                    args.account = input('机器人 QQ 号：').strip()
-                    if args.exclude_groups is None:
-                        args.exclude_groups = input('哪些群跳过睡眠和静音检查？直接回车表示所有群都检查，多个群号用空格分隔：').split()
-        result = prepare(**vars(args))
+        result = prepare(**vars(args), interactive=sys.stdin.isatty())
     except (ValueError, OSError, EOFError, subprocess.SubprocessError) as exc:
         parser.exit(1, f'安装检查失败：{exc}\n')
     print('Host：' + ('本次已安装' if result['written'] else

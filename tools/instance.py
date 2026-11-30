@@ -1,13 +1,58 @@
 """Place the verified QQ connector and first-time configuration in one Bot instance."""
+from contextlib import closing
 from pathlib import Path
 import hashlib
 import json
 import os
+import sqlite3
 
 from assembly import CONTROL, lock_path, normalize, upstream
 from install import Update, local_bytes
 
 ADAPTER_ID = 'maibot-team.snowluma-adapter'
+
+
+def select_instance(host, *, workspace=None, instance=None, interactive=False):
+    if instance is not None and workspace is not None:
+        raise ValueError('--workspace 和 --instance 只能指定一个')
+    root = Path(instance or workspace or os.environ.get('MAIBOT_INSTANCE_DIR') or host).expanduser().resolve()
+    if (root / 'MOVED_TO_WORKSPACE.txt').is_file():
+        raise ValueError(f'这个 Bot 已迁移，请指定现在的目录：{root}')
+    db = root / 'host/registry.sqlite3'
+    selected = root
+    if db.exists():
+        try:
+            with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True)) as conn:
+                bots = conn.execute('SELECT name, directory, initialization FROM bots ORDER BY name, directory').fetchall()
+        except sqlite3.Error as exc:
+            raise ValueError(f'无法读取 MaiBot 登记表 {db}：{exc}') from exc
+        if instance is not None:
+            bots = [row for row in bots if (root / row[1]).resolve() == root]
+            if not bots:
+                raise ValueError(f'{root} 是宿主工作区，请用 --workspace 指定它，或用 --instance 指向具体 Bot')
+        if not bots:
+            raise ValueError(f'工作区尚未登记 Bot，请先在 MaiBot 中创建一个 Bot：{root}')
+        index = 0
+        if len(bots) > 1:
+            choices = '\n'.join(f'{i}. {name}  {(root / directory).resolve()}'
+                                for i, (name, directory, _) in enumerate(bots, 1))
+            if not interactive:
+                raise ValueError(f'有多个 Bot，请用 --instance 指定其中一个目录：\n{choices}')
+            print(choices)
+            try:
+                choice = input('安装到哪个 Bot？输入编号：').strip()
+            except EOFError:
+                raise ValueError('未选择 Bot，请用 --instance 指定上面列出的目录') from None
+            if choice not in {str(i) for i in range(1, len(bots) + 1)}:
+                raise ValueError('请选择列表中的编号')
+            index = int(choice) - 1
+        name, directory, state = bots[index]
+        if state != 'initialized':
+            raise ValueError(f'Bot「{name}」尚未完成初始化：{state}')
+        selected = (root / directory).resolve()
+    if not (selected / 'config/bot_config.toml').is_file():
+        raise ValueError(f'找不到 Bot 配置：{selected / "config/bot_config.toml"}。请先启动 MaiBot 完成初始化，或指定已有 Bot 的目录。')
+    return selected
 
 
 def adapter_directory(instance):

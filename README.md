@@ -16,7 +16,7 @@
 
 ## 快速开始
 
-适用于已有的 **MaiBot 1.4.9 官方 Git 源码**。先停止使用这份源码的 MaiBot 实例，备份源码、插件、配置和数据。安装工具需要 Git 和 Python 3.11 或更高版本。
+适用于已有的 **MaiBot 1.4.9 官方 Git 源码**。全新安装请先启动一次 MaiBot，完成 Bot 初始化。安装 MaiTogether 前，停止使用这份源码的实例，备份源码、插件、配置和数据。安装工具需要 Git 和 Python 3.11 或更高版本。
 
 在 MaiBot 的上一级目录获取本项目：
 
@@ -37,7 +37,9 @@ python tools/prepare.py --host "../MaiBot" --apply
 python3 tools/prepare.py --host ../MaiBot --apply
 ```
 
-将 `../MaiBot` 换成源码路径。如果平时用 `maibot run --directory ...` 启动，在命令末尾加上 `--instance "平时使用的实例路径"`。
+将 `../MaiBot` 换成源码路径。安装器从宿主登记表查找 Bot：只有一个时自动选中，有多个时按提示选择。新建 Bot 的插件通常装在 `bots/<bot_id>/plugins/`，旧 Bot 使用原来登记的目录。
+
+如果启动命令 `maibot run --directory` 指向另一个工作区，在安装命令末尾加上 `--workspace "那个工作区的路径"`。已经知道具体 Bot 的目录，也可以直接用 `--instance "Bot 的目录"`。
 
 首次安装时填写机器人 QQ。默认给这个账号所在的所有 QQ 群启用睡眠和静音检查，新加入的群也会生效。询问排除哪些群时，直接回车即可；有例外时才填群号。安装后按[实例设置](docs/setup.md)启用核心插件，再启动麦麦。
 
