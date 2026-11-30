@@ -1,6 +1,6 @@
 # Cateye 消息后处理
 
-提供引用、消息处理和表情包功能。MaiBot 1.4.x 请安装 [`host-1.4.0` 分支](https://github.com/cateyemizuki/cateye_better_post-processing/tree/host-1.4.0)，`main` 面向 1.3.x。
+提供引用、消息处理和表情包功能。MaiBot 1.4.9 使用上游主分支，本次配套使用 [2.5.2](https://github.com/cateyemizuki/cateye_better_post-processing/tree/36e19ff685368a610dde68fd6cd6c559866d021b)。
 
 ## 推荐配置
 
@@ -24,4 +24,4 @@ enabled = false
 ## 主动发消息与隐私
 
 - 示例配置已允许回复后表情包和跟风消息；这些发送仍受睡眠和静音限制。
-- “跨聊私聊回忆”会把私聊信息用于群聊，建议保持关闭。空回复补发也先保持关闭，避免与回复守卫或神经闭环反馈相互抵消。
+- “跨聊私聊回忆”会把私聊信息用于群聊，建议保持关闭。空回复补发也建议关闭，避免把其他插件主动放弃的回复又发出来。

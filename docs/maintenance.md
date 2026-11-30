@@ -11,7 +11,7 @@ Host、SDK、连接器和 MaiTogether 的配套版本及准确提交见 [baselin
 | `host/`、`adapter/` | 本项目新增模块，不是完整安装目录 |
 | `patches/` | 对官方文件的修改；`series.json` 列出修改范围 |
 | `locks/` | 完整 Host 和连接器的两份文件校验清单 |
-| [社区插件版本](../locks/community-plugins.json) | 打包和联测使用的 MaiWeave、MaiWork 上游提交 |
+| [社区插件版本](../locks/community-plugins.json) | MaiWeave、MaiWork 和 Cateye 表情回应联测使用的上游提交 |
 | `tools/`、`tests/` | 安装、构建、升级和验证工具 |
 | `docs/plugins/` | 每个选用插件的版本、配置和搭配说明 |
 
@@ -29,7 +29,7 @@ Host、SDK、连接器和 MaiTogether 的配套版本及准确提交见 [baselin
 python tools/build.py --host-source ../upstream/MaiBot --adapter-source ../upstream/MaiBot-SnowLuma-Adapter --output ../control-build
 ```
 
-输出目录必须不存在，包含完整 `host/`、`adapter/` 和版本记录。工具从固定 Git 提交读取源码、应用补丁并核对文件，不使用上游目录里未提交的改动。运行 Host 1.4.8 需要 Python 3.12 以上版本及其依赖。
+输出目录必须不存在，包含完整 `host/`、`adapter/` 和版本记录。工具从固定 Git 提交读取源码、应用补丁并核对文件，不使用上游目录里未提交的改动。运行 Host 1.4.9 需要 Python 3.12 以上版本及其依赖。
 
 安装准备工具也支持离线源码：
 
@@ -58,7 +58,7 @@ python tools/upgrade.py promote --candidate ../upgrade-candidate
 
 ## 回归环境
 
-准备同级的 `maibot-maihush-plugin`、`maibot-maiIdentity-plugin`，以及工作区 `.implementation/vendor/smart_poke_plugin`、`.implementation/vendor/Cateye-audit` 中的原版社区源码。Python 环境安装 Host、SDK、插件及测试依赖，SDK 与候选版本一致。
+准备同级的 `maibot-maihush-plugin`、`maibot-maiIdentity-plugin`。在工作区 `.implementation/vendor/` 下放入原版 Smart Poke（`smart_poke_plugin/`）和 Cateye 表情回应（`Cateye-0.4.1/`）。Cateye 使用[版本清单](../locks/community-plugins.json)中 `CateyeEmoji` 对应的干净 Git 检出。Python 环境安装 Host、SDK、插件及测试依赖，SDK 与候选版本一致。
 
 验证加载真实 Host、Runner 和插件，QQ 与模型使用本地替身，外网连接被禁止。生活状态由隔离测试插件提供。单独运行某类场景：
 

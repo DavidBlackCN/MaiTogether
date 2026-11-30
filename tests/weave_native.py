@@ -69,7 +69,7 @@ async def run_cases(values):
         assert await c.probe()
         assert (await c.probe('api'))['success']
         n=len(c.writes)
-        await c.tool('emoji_like',{'stream_id':c.stream,'target_message_id':'-999','emoji':'128512'})
+        await c.tool('emoji_like',{'stream_id':c.stream,'target_message_id':'-999','emoji':'76'})
         assert len(c.writes)==n+1
         await c.tool('react_emoji',{'message_id':'-999','emoji_id':128512})
         assert len(c.writes)==n+2
@@ -146,7 +146,7 @@ async def run_cases(values):
         before = len(c.writes)
         assert bool(await c.probe()) == active_allowed, kind
         assert bool((await c.probe('api'))['success']) == active_allowed, kind
-        await c.tool('emoji_like', {'stream_id': c.stream, 'target_message_id': '-999', 'emoji': '128512'})
+        await c.tool('emoji_like', {'stream_id': c.stream, 'target_message_id': '-999', 'emoji': '76'})
         assert len(c.writes) == before + 3 * int(active_allowed), kind
 
     for kind in ('work', 'study'):

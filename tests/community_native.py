@@ -47,7 +47,7 @@ async def run_cases(values):
     async def configure(extra):
         config=deepcopy(c.configs['cateye']);config.update(extra)
         normalized=await c.supervisor.validate_plugin_config(CATEYE,config)
-        assert await c.supervisor.notify_plugin_config_updated(CATEYE,normalized,'0.3.2')
+        assert await c.supervisor.notify_plugin_config_updated(CATEYE,normalized,config['plugin']['config_version'])
     async def incoming(actor=10003,text='隔离测试普通聊天',await_entry=True):
         nonlocal counter
         counter+=1;mid=-10000-counter
@@ -57,7 +57,7 @@ async def run_cases(values):
             'sender':{'user_id':actor,'nickname':'test','card':'','role':'member'}})
         if await_entry: await eventually(lambda:any(r['id']==str(mid) for r in received))
         return mid
-    async def reaction(emoji='128512'):
+    async def reaction(emoji='76'):
         return await c.tool('emoji_like',{'stream_id':c.stream,'target_message_id':'-999','emoji':emoji})
     async def poke_notice():
         nonlocal counter
@@ -81,9 +81,21 @@ async def run_cases(values):
         await incoming()
         mark('cateye_default_auto_off_receives_without_reacting',before,0)
         before=len(c.writes)
-        await reaction();await reaction('并不存在的表情描述')
-        assert [int(w['params']['emoji_id']) for w in c.writes[before:]]==[128512,12951]
-        mark('cateye_tool_and_default_emoji_fallback_positive',before,2)
+        query = await reaction('赞同')
+        assert query.success and query.structured_content['emoji_list'], query
+        selected = str(query.structured_content['emoji_list'][0]['emoji_id'])
+        miss = await reaction('并不存在的表情描述')
+        assert miss.success and miss.structured_content['matched_count'] == 0, miss
+        assert miss.structured_content['featured_emoji_list'], miss
+        invalid = await reaction('999999999')
+        assert not invalid.success and '无效' in invalid.error_message, invalid
+        mark('cateye_search_and_invalid_id_do_not_send',before,0)
+        sent = await reaction(selected)
+        assert sent.success, sent
+        mark('cateye_selected_id_is_sent_once',before,1)
+        action = c.writes[-1]
+        assert action['action'] == 'set_msg_emoji_like'
+        assert int(action['params']['message_id']) == -999 and str(action['params']['emoji_id']) == selected
         await configure({'pig_friends':{'enabled':True,'group_list':['987654321'],'normal_probability':1.0,
             'normal_cooldown_seconds':0,'pig_users':['10004'],'pig_cooldown_seconds':0,'pig_chain_skip_cooldown_probability':1.0}})
         before=len(c.writes)
@@ -105,7 +117,7 @@ async def run_cases(values):
         assert any(w['action']=='send_msg' for w in c.writes[before:])
         c.cases.append('smart_poke_real_notice_positive')
         await c.sleeping()
-        await blocked_state('sleep_blocks_auto_pig_tool_fallback_and_text')
+        await blocked_state('sleep_blocks_automatic_and_tool_reactions_and_text')
         before=len(c.writes)
         policy.enabled=False
         try:
@@ -131,8 +143,9 @@ async def run_cases(values):
         assert any(r['notify'] and '表达了' in r['text'] for r in received[notices:]),received[notices:]
         mark('sleep_receives_and_translates_friend_reaction_without_echo',before,0)
         before=len(c.writes)
-        await c.tool('emoji_like_list',{})
-        mark('sleep_readonly_emoji_list_remains_available',before,0)
+        query = await reaction('赞同')
+        assert query.success and query.structured_content['emoji_list'], query
+        mark('sleep_readonly_emoji_search_remains_available',before,0)
         assert await c.awake()
         before=len(c.writes);await incoming()
         mark('wake_new_message_reacts_without_backlog',before,1)

@@ -77,13 +77,15 @@ async def run(work):
             'text_weight':1.0,'llm_weight':0.0,'emoji_weight':0.0,'back_poke_weight':0.0,
             'min_delay_seconds':0.0,'max_delay_seconds':0.0,'back_poke_max_times':1,'silent_chat_probability':0.0},
          'bystander':{'enabled':False},'proactive':{'enabled':False}},
-      'cateye':{'plugin':{'enabled':True,'config_version':'0.3.2'},'emoji_reaction':{'tool_cooldown_seconds':0}},
+      'cateye':{'plugin':{'enabled':True,'config_version':json.loads((work/'plugins/cateye/_manifest.json').read_bytes())['version']},
+                'emoji_reaction':{'tool_cooldown_seconds':0}},
     }
     if os.environ.get('MAIWORK_TEST')=='1':
         from maiwork_native import configure
         configure(work, configs)
     if weave:
-        configs['maiweave'] = {'plugin': {'enabled': True, 'config_version': '0.13.3'},
+        weave_version = json.loads((work / 'plugins/maiweave/_manifest.json').read_bytes())['version']
+        configs['maiweave'] = {'plugin': {'enabled': True, 'config_version': weave_version},
             'life': {'enabled': True, 'autonomous': False, 'model_task': 'test'},
             'world': {'weather_enabled': False, 'news_enabled': False, 'search_enabled': False, 'places_enabled': False},
             'proactive': {'enabled': False}, 'memory': {'enabled': False},
@@ -91,7 +93,8 @@ async def run(work):
         if os.environ.get('MAIWEAVE_SMOKE') == '1':
             configs['maiweave']['life']['schedule_enabled'] = False
     if os.environ.get('POST_PROCESSING_TEST') == '1':
-        configs['post_processing'] = {'plugin': {'enabled': True, 'config_version': '1.4.5'},
+        cateye_version = json.loads((work / 'plugins/post_processing/_manifest.json').read_bytes())['version']
+        configs['post_processing'] = {'plugin': {'enabled': True, 'config_version': cateye_version},
             'response_splitter': {'enable': '关闭', 'yield_to_other_plugins': True, 'final_newline_action': '保持原样'},
             'empty_reply_fallback': {'enabled': False}, 'cross_chat_recall': {'enabled': False}}
         configs['segmentation'] = {'plugin': {'enabled': True, 'config_version': '1.2.0'}}
@@ -218,7 +221,7 @@ async def run(work):
         assert (await probe('api','set_msg_emoji_like',{'message_id':-999,'emoji_id':128512,'set':True}))['success']
         cases.append('negative_message_id_reaction_success')
         before=len(writes)
-        result=await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'128512'})
+        result=await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'76'})
         assert len(writes)==before+1,(result,list(get_policy().audit))
         cases.append('original_cateye_tool_success')
         before=len(writes)
@@ -246,7 +249,7 @@ async def run(work):
         await asyncio.sleep(.1)
         before=len(writes)
         assert not await probe() and not (await probe('api'))['success']
-        await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'128512'})
+        await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'76'})
         assert len(writes)==before
         assert (await command('/maihush unmute'))[0]
         cases.append('natural_soft_silence_all_paths_blocked')
@@ -261,7 +264,7 @@ async def run(work):
         assert len(writes)==before
         cases.append('hard_mute_text_poke_reaction_no_writes')
         before=len(writes)
-        await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'128512'})
+        await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'76'})
         denied_before=len(get_policy().audit)
         await tool('react_emoji',{'message_id':'-999','emoji_id':128512})
         assert len(get_policy().audit)>denied_before
@@ -340,7 +343,7 @@ async def run(work):
         before=len(writes)
         assert not await probe()
         assert not (await probe('api'))['success']
-        await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'128512'})
+        await tool('emoji_like',{'stream_id':stream,'target_message_id':'-999','emoji':'76'})
         assert len(writes)==before
         assert await awake()
         assert await probe()

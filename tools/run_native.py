@@ -18,9 +18,9 @@ CONTROL = Path(__file__).resolve().parents[1]
 def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=None, segmentation=None, smart_poke=None, weave_smoke=False, maiwork=None):
     sources = {name: workspace / name for name in ('maibot-maihush-plugin', 'maibot-maiIdentity-plugin')}
     sources.update(adapter=adapter_source,
-                   poke=smart_poke or workspace / '.implementation/vendor/smart_poke_plugin',
-                   cateye=workspace / '.implementation/vendor/Cateye-audit')
-    reviewed = {}
+                   poke=smart_poke or workspace / '.implementation/vendor/smart_poke_plugin')
+    reviewed = {'CateyeEmoji': copy_reviewed(workspace / '.implementation/vendor/Cateye-0.4.1',
+                                            'CateyeEmoji', work / 'plugins/cateye')}
     for name, source in [('MaiWeave', maiweave), ('MaiWork', maiwork)]:
         if source:
             reviewed[name] = copy_reviewed(source, name, work / 'plugins' / name.lower())
@@ -149,7 +149,7 @@ def main():
         (work/'acceptance.json').write_text(json.dumps({
             'passed':True,'kind':'maiweave' if args.maiweave else 'life-provider' if args.life_provider else 'maiwork' if args.maiwork else 'community' if args.community else 'native-chat' if args.native_chat else 'behavior',
             'baseline':pins,'cases':result['cases'],
-            'maiweave':reviewed.get('MaiWeave'), 'maiwork':reviewed.get('MaiWork'),
+            'cateye_emoji':reviewed['CateyeEmoji'], 'maiweave':reviewed.get('MaiWeave'), 'maiwork':reviewed.get('MaiWork'),
             'maiweave_test_entry': bool(args.maiweave and not args.maiweave_smoke),
             'sources_sha256':hashlib.sha256((work/'sources.json').read_bytes()).hexdigest(),
         },indent=2),encoding='utf-8')

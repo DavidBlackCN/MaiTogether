@@ -1,9 +1,9 @@
 {
-  "adaptation_version": "0.7.4",
+  "adaptation_version": "0.7.5",
   "contract_version": 1,
   "host": {
-    "commit": "edf42446f123149c57fc79765dd5a8b004b8524c",
-    "tag": "v1.4.8",
+    "commit": "8bcdd666dc6e490b41cadf0dd31532882bdea623",
+    "tag": "v1.4.9",
     "repository": "https://github.com/Mai-with-u/MaiBot"
   },
   "sdk": {
