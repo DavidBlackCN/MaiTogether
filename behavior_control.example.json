@@ -17,7 +17,8 @@
         "github.cateye.better-post-processing",
         "TAIY2020.smart_poke_plugin",
         "github.cateye.set-msg-emoji-like",
-        "github.a0000xz.maibot-tarots-plugin"
+        "github.a0000xz.maibot-tarots-plugin",
+        "maimai-drawpic-plugin"
       ],
       "cross_target_plugins": []
     },
