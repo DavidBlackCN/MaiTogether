@@ -1,15 +1,15 @@
 --- a/src/platform_io/manager.py
 +++ b/src/platform_io/manager.py
-@@ -592,7 +592,8 @@
-                 continue
- 
+@@ -599,7 +599,8 @@
+             receipt: Optional[DeliveryReceipt] = None
              try:
--                receipt = await driver.send_message(message=message, route_key=route_key, metadata=metadata)
-+                from src.plugin_runtime.behavior_policy.platform import send
-+                receipt = await send(driver, message, route_key, metadata)
-             except Exception as exc:
-                 receipt = DeliveryReceipt(
-                     internal_message_id=message.message_id,
+                 try:
+-                    receipt = await driver.send_message(message=message, route_key=route_key, metadata=metadata)
++                    from src.plugin_runtime.behavior_policy.platform import send
++                    receipt = await send(driver, message, route_key, metadata)
+                 except Exception as exc:
+                     receipt = DeliveryReceipt(
+                         internal_message_id=message.message_id,
 --- a/src/plugin_runtime/component_query.py
 +++ b/src/plugin_runtime/component_query.py
 @@ -357,6 +357,8 @@
@@ -31,7 +31,7 @@
                  args=invoke_payload,
 --- a/src/plugin_runtime/host/hook_dispatcher.py
 +++ b/src/plugin_runtime/host/hook_dispatcher.py
-@@ -485,6 +485,8 @@
+@@ -526,6 +526,8 @@
              return HookHandlerExecutionResult(
                  handler_name=target.entry.full_name,
                  plugin_id=target.entry.plugin_id,

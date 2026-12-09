@@ -1,14 +1,14 @@
 {
-  "adaptation_version": "0.7.6",
+  "adaptation_version": "0.7.7",
   "contract_version": 1,
   "host": {
-    "commit": "8bcdd666dc6e490b41cadf0dd31532882bdea623",
-    "tag": "v1.4.9",
+    "commit": "7be744c3a5fed7339e7db9933aca38a8262c4721",
+    "tag": "v1.4.10",
     "repository": "https://github.com/Mai-with-u/MaiBot"
   },
   "sdk": {
-    "commit": "f9984673d7e6061832e9306cf0e0daaf375f0f91",
-    "tag": "v2.23.0",
+    "commit": "e16b9d80fc5a173a6c5a1d8f78ad6d60604da31f",
+    "tag": "v2.24.0",
     "repository": "https://github.com/Mai-with-u/maibot-plugin-sdk"
   },
   "adapter": {

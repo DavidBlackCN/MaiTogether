@@ -29,7 +29,7 @@ Host、SDK、连接器和 MaiTogether 的配套版本及准确提交见 [baselin
 python tools/build.py --host-source ../upstream/MaiBot --adapter-source ../upstream/MaiBot-SnowLuma-Adapter --output ../control-build
 ```
 
-输出目录必须不存在，包含完整 `host/`、`adapter/` 和版本记录。工具从固定 Git 提交读取源码、应用补丁并核对文件，不使用上游目录里未提交的改动。运行 Host 1.4.9 需要 Python 3.12 以上版本及其依赖。
+输出目录必须不存在，包含完整 `host/`、`adapter/` 和版本记录。工具从固定 Git 提交读取源码、应用补丁并核对文件，不使用上游目录里未提交的改动。运行 Host 1.4.10 需要 Python 3.12 以上版本及其依赖。
 
 安装准备工具也支持离线源码：
 

@@ -176,7 +176,12 @@ async def run(work):
     async def sleeping(): return await life_state('sleeping')
     async def awake(): return await life_state('awake')
     cases=[]
+    from src.A_memorix.host_service import a_memorix_host_service
     try:
+        # The full Host starts memory at boot. Finish its cold index build before timing sends.
+        await a_memorix_host_service.start()
+        if a_memorix_host_service._startup_task is not None:
+            await a_memorix_host_service._startup_task
         await supervisor.start()
         if weave:
             if os.environ.get('MAIWEAVE_SMOKE') == '1':
@@ -489,6 +494,7 @@ async def run(work):
         await supervisor.stop()
         await get_platform_io_manager().stop()
         await server.cleanup()
+        await a_memorix_host_service.stop()
     print(json.dumps({'passed':len(cases),'cases':cases,'writes':len(writes)},ensure_ascii=False))
 
 

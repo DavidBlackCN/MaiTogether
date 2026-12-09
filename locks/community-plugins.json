@@ -1,8 +1,8 @@
 {
   "MaiWeave": {
     "repository": "https://github.com/ilworkcn/MaiWeave",
-    "commit": "6b1297e262b339aa93bdf7baa4aad667b284f7b9",
-    "version": "0.13.4"
+    "commit": "ebdeace447b770b1c00b69a66b01128fd6bc0618",
+    "version": "0.13.6"
   },
   "CateyeEmoji": {
     "repository": "https://github.com/cateyemizuki/cateye_set_msg_emoji_like_api_modify",
