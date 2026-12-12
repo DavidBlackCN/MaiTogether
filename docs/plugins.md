@@ -36,6 +36,7 @@
 | --- | --- | --- |
 | [塔罗工坊](plugins/tarots.md) | 抽牌与解牌 | [A0000Xz/MaiBot-Tarots-Plugin](https://github.com/A0000Xz/MaiBot-Tarots-Plugin) |
 | [麦麦绘图](plugins/maimai-drawpic.md) | 按聊天请求画图、修改参考图 | [WhiteCloudOL/maimai-drawpic-plugin](https://github.com/WhiteCloudOL/maimai-drawpic-plugin) |
+| [麦麦衣橱](plugins/wardrobe.md) | 查看今日穿搭、给麦麦换装、翻看衣柜 | [NethielChou/maibot-wardrobe](https://github.com/NethielChou/maibot-wardrobe) |
 
 ## QQ 连接
 
