@@ -26,7 +26,9 @@ def main():
              'test_farewell.py', 'test_bedtime_rhythm.py', 'test_reading_controls.py',
              'test_private_wake.py', 'test_chat_schedule.py', 'test_scheduled_tools.py',
              'test_proactive_modes.py', 'test_proactive_followup.py', 'test_life_images.py',
-             'test_relationship_coupling.py', 'test_plugin.py')
+             'test_relationship_coupling.py', 'test_plugin.py', 'test_host_receipts.py',
+             'test_relationship_reviews.py', 'test_work_week.py', 'test_wallet.py',
+             'test_modelscope.py')
     return pytest.main([
         *[str(source / 'tests' / name) for name in names], '-q',
         '-p', 'no:cacheprovider', '-o', 'asyncio_mode=auto',

@@ -1,6 +1,6 @@
 # Cateye 消息后处理
 
-提供引用、消息处理和表情包功能。MaiBot 1.4.10 使用上游主分支，本次配套使用 [2.6.3](https://github.com/cateyemizuki/cateye_better_post-processing/tree/f2373797a05cd60b621d95f33ed77aa3a4e989fe)。
+提供引用、消息处理和表情包功能。MaiBot 1.4.11 使用上游主分支，本次配套使用 [2.6.3](https://github.com/cateyemizuki/cateye_better_post-processing/tree/f2373797a05cd60b621d95f33ed77aa3a4e989fe)。
 
 ## 推荐配置
 
