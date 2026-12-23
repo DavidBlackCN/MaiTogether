@@ -58,7 +58,7 @@ python tools/upgrade.py promote --candidate ../upgrade-candidate
 
 ## 回归环境
 
-准备同级的 `maibot-maihush-plugin`、`maibot-maiIdentity-plugin`。在工作区 `.implementation/vendor/` 下放入原版 Smart Poke（`smart_poke_plugin/`）和 Cateye 表情回应（`Cateye-0.4.1/`）。Cateye 使用[版本清单](../locks/community-plugins.json)中 `CateyeEmoji` 对应的干净 Git 检出。Python 环境安装 Host、SDK、插件及测试依赖，SDK 与候选版本一致。
+完整升级回归需要同级的 `maibot-maihush-plugin`、`maibot-maiIdentity-plugin`、`maibot-expenses-summary-plugin`（`v2`）和 `maibot-api-balance-plugin`。在工作区 `.implementation/vendor/` 下放入原版 Smart Poke（`smart_poke_plugin/`）和 Cateye 表情回应（`Cateye-0.4.1/`）。Cateye 使用[版本清单](../locks/community-plugins.json)中 `CateyeEmoji` 对应的干净 Git 检出。Python 环境安装 Host、SDK、插件及测试依赖，SDK 与候选版本一致。
 
 验证加载真实 Host、Runner 和插件，QQ 与模型使用本地替身，外网连接被禁止。生活状态由隔离测试插件提供。单独运行某类场景：
 
@@ -78,6 +78,19 @@ python tools/run_native.py --life-provider --workspace .. --host ../control-buil
 可用 `--smart-poke <源码>` 检查新的 Smart Poke 提交。每轮输出都会记录实际参测文件哈希，不用旧版本结果代替新版验收。
 
 进程正常退出后才生成 `acceptance.json`。真实 QQ、SnowLuma 客户端、Linux 服务器及长期运行需另行验证。
+
+## 财务插件联调
+
+在 MaiTogether 根目录运行，按本机位置替换路径。输出目录须为新目录。
+
+```bash
+python tools/run_native.py --finance --workspace .. --host ../control-build/host --adapter ../control-build/adapter --output ../finance-check
+python tools/test_finance.py --workspace .. --host ../official-host --output ../official-finance-check --browser /path/to/chromium
+```
+
+第一条通过原生 Runner 检查管理员、群摘要、问答会话、静音、睡眠、配置更新和定时去重。可加 `--maiweave <路径> --maiwork <路径>` 验证与锁定社区版本共存。第二条单测未打补丁的官方宿主，`--deps` 可追加对应版本的依赖目录，省略 `--browser` 时只检查 HTML 和发送请求。统计使用隔离数据库，两种测试均替换平台响应、模型与 QQ 发送。
+
+两仓各自携带 `finance_runtime.py`，修改公共卡片或发送规则时同步两份。`tests/test_finance_bundle.py` 会在两仓齐备时检查一致性。`tools/package.py` 加 `--finance` 从干净的插件检出按文件清单打包，并在 `core-versions.json` 记录版本与提交。默认成品包不包含这两个插件。
 
 ## 修改和导出补丁
 

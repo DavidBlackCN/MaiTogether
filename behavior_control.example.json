@@ -12,6 +12,7 @@
       "autonomous_plugins": [
         "ilworkcn.maiweave",
         "davidblackcn.maibot-maihush-plugin",
+        "davidblackcn.maibot-expenses-summary-plugin",
         "kamionichan.search_hub",
         "chartyr.maiwork",
         "saberlights.smart-segmentation-plugin",

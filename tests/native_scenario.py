@@ -98,12 +98,20 @@ async def run(work):
             'response_splitter': {'enable': '关闭', 'yield_to_other_plugins': True, 'final_newline_action': '保持原样'},
             'empty_reply_fallback': {'enabled': False}, 'cross_chat_recall': {'enabled': False}}
         configs['segmentation'] = {'plugin': {'enabled': True, 'config_version': '1.2.0'}}
+    finance = os.environ.get('MAIBOT_FINANCE_TEST') == '1'
+    if finance:
+        from finance_native import configure
+        configure(configs)
     for folder,config in configs.items():
         (work/'plugins'/folder/'config.toml').write_text(tomli_w.dumps(config),encoding='utf-8')
     (work/'behavior.json').write_text(json.dumps({'enabled':True, 'life_provider':{'plugin_id':LIFE,'api':'evaluate_behavior','version':'1','protocol':'decision_v1'},'targets':[{
         'platform':'qq','account_id':'123456789','scope':None,'chat_type':'group',
         'target_id':'*' if os.environ.get('MAIBOT_COMMUNITY_TEST')=='1' else '987654321',
         'providers':['life','hush'],'autonomous_plugins':[PROBE,POKE,CATEYE,ADAPTER,HUSH]+(['chartyr.maiwork'] if os.environ.get('MAIWORK_TEST')=='1' else [])}]}),encoding='utf-8')
+    if finance:
+        behavior=json.loads((work/'behavior.json').read_text())
+        behavior['targets'][0]['autonomous_plugins'].append('davidblackcn.maibot-expenses-summary-plugin')
+        (work/'behavior.json').write_text(json.dumps(behavior),encoding='utf-8')
     if weave:
         behavior=json.loads((work/'behavior.json').read_text())
         behavior['targets'][0]['providers']=['life','hush']
@@ -122,6 +130,8 @@ async def run(work):
     async def models(plugin_id,capability,args): return ['test']
     generating=asyncio.Event(); generated=asyncio.Event()
     async def model(plugin_id,capability,args):
+        if finance and plugin_id == 'davidblackcn.maibot-expenses-summary-plugin':
+            return {'success':True,'response':'本期花了{费用}。','model_name':'local-fake'}
         if plugin_id == 'ilworkcn.maiweave' and 'candidate' in str(args.get('prompt')):
             return {'success': True, 'response': json.dumps({'send': True, 'candidate': 1,
                     'reason': 'fixture'}), 'model_name': 'local-fake'}
@@ -183,6 +193,13 @@ async def run(work):
         if a_memorix_host_service._startup_task is not None:
             await a_memorix_host_service._startup_task
         await supervisor.start()
+        if finance:
+            from finance_native import run_cases
+            async def finance_ready():
+                return bool(get_platform_io_manager().resolve_drivers(RouteKey('qq','123456789',None)))
+            await wait(finance_ready)
+            await run_cases(locals())
+            return
         if weave:
             if os.environ.get('MAIWEAVE_SMOKE') == '1':
                 from weave_smoke import run_cases

@@ -8,9 +8,10 @@ import sys
 
 from assembly import CONTROL, hashes, inputs_digest
 
-CORE_PLUGINS = ('maibot-maihush-plugin', 'maibot-maiIdentity-plugin')
+CORE_PLUGINS = ('maibot-maihush-plugin', 'maibot-maiIdentity-plugin',
+                'maibot-expenses-summary-plugin', 'maibot-api-balance-plugin')
 REQUIRED_CHECKS = {'unit', 'adapter', 'control', 'community', 'native-chat',
-                   'life', *CORE_PLUGINS}
+                   'life', 'finance', *CORE_PLUGINS}
 
 
 def main():
@@ -38,7 +39,7 @@ def main():
             raise ValueError('Assembly changed: ' + kind)
     commands = [('unit', [sys.executable, '-m', 'pytest', str(CONTROL / 'tests'), '-q', '-p', 'no:cacheprovider',
                            '--basetemp=' + str(evidence / 'pytest'), '-o', 'asyncio_default_fixture_loop_scope=function'])]
-    for mode, flags in (('control', []), ('community', ['--community']),
+    for mode, flags in (('control', []), ('community', ['--community']), ('finance', ['--finance']),
                         ('native-chat', ['--native-chat']), ('life', ['--life-provider'])):
         commands.append((mode, [sys.executable, str(CONTROL / 'tools/run_native.py'),
             '--workspace', str(args.workspace.resolve()), '--host', str(build / 'host'),

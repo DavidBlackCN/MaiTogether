@@ -38,6 +38,8 @@
 
 `cross_target_plugins` 允许插件从一个会话向另一个受管理目标发起动作。群聊示例为 `[]`；空间示例只允许 MaiWeave 从聊天入口触发自己的空间发布。只在确实需要跨群功能时扩大名单。
 
+只需私聊查余额或手动查财报时，无需增加群后台权限。[财务总结](plugins/finance.md)的每日群报需要 `davidblackcn.maibot-expenses-summary-plugin`。更新已有配置时只给准备接收日报的群添加该 ID。
+
 ## 管理权限
 
 `management_commands` 默认 `[]`，不允许通过这套控制执行 QQ 踢人、禁言等管理动作。MaiIdentity 的管理员名单用于已接入的插件管理命令，不会自动获得任意 QQ 管理能力。

@@ -15,8 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTROL = Path(__file__).resolve().parents[1]
 
 
-def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=None, segmentation=None, smart_poke=None, weave_smoke=False, maiwork=None):
+def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=None, segmentation=None, smart_poke=None, weave_smoke=False, maiwork=None, finance=False):
     sources = {name: workspace / name for name in ('maibot-maihush-plugin', 'maibot-maiIdentity-plugin')}
+    if finance:
+        sources.update(expenses=workspace/'maibot-expenses-summary-plugin', balance=workspace/'maibot-api-balance-plugin')
     sources.update(adapter=adapter_source,
                    poke=smart_poke or workspace / '.implementation/vendor/smart_poke_plugin')
     reviewed = {'CateyeEmoji': copy_reviewed(workspace / '.implementation/vendor/Cateye-0.4.1',
@@ -79,6 +81,7 @@ def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--finance', action='store_true', help='Exercise both finance plugins with isolated accounts')
     parser.add_argument('--workspace', type=Path, default=ROOT)
     parser.add_argument('--host',type=Path,default=ROOT/'maibot')
     parser.add_argument('--adapter',type=Path,default=ROOT/'.implementation/behavior-control/adapter')
@@ -109,18 +112,24 @@ def main():
     if args.maiweave and any((args.life_provider,args.native_chat,args.community)):
         parser.error('--maiweave selects its own acceptance scenario')
     reviewed = stage(work,args.adapter.resolve(),args.workspace.resolve(),pins,args.maiweave,args.post_processing,
-                     args.segmentation,args.smart_poke,args.maiweave_smoke,args.maiwork)
+                     args.segmentation,args.smart_poke,args.maiweave_smoke,args.maiwork,args.finance)
     safety = work / 'safety'
     safety.mkdir()
     (safety / 'sitecustomize.py').write_text(
         "import sys\ndef audit(e,a):\n    if e=='socket.connect':\n        t=a[1]\n"
         "        if not isinstance(t,tuple) or t[0] not in ('127.0.0.1','::1'): raise PermissionError('EXTERNAL_NETWORK_DENIED')\n"
         "sys.addaudithook(audit)\n", encoding='utf-8')
+    if args.finance:
+        if args.maiweave_smoke or args.community or args.native_chat or args.life_provider:
+            parser.error('--finance runs a separate scenario')
+        with (safety/'sitecustomize.py').open('a', encoding='utf-8') as f:
+            f.write((CONTROL/'tests/finance_http_fixture.py').read_text(encoding='utf-8'))
     env = {k: v for k, v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','NUMBER_OF_PROCESSORS')}
     env.update(PYTHONUTF8='1', PYTHONUNBUFFERED='1', PYTHONDONTWRITEBYTECODE='1',
         PYTHONPATH=os.pathsep.join([str(safety), str(CONTROL / 'tests'), str(args.workspace.resolve()/'tools'), str(args.host.resolve())]),
         MAIBOT_HOST_VERSION=pins['host']['tag'].removeprefix('v'), MAIBOT_INSTANCE_DIR=str(work),
         MAIBOT_COMMUNITY_TEST=str(int(args.community)),
+        MAIBOT_FINANCE_TEST=str(int(args.finance)),
         MAIBOT_NATIVE_CHAT_TEST=str(int(args.native_chat)),
         MAIBOT_LIFE_TEST=str(int(args.life_provider)),
         MAIWORK_TEST=str(int(bool(args.maiwork))),
@@ -147,7 +156,7 @@ def main():
     else:
         result=json.loads((work/'result.json').read_text(encoding='utf-8'))
         (work/'acceptance.json').write_text(json.dumps({
-            'passed':True,'kind':'maiweave' if args.maiweave else 'life-provider' if args.life_provider else 'maiwork' if args.maiwork else 'community' if args.community else 'native-chat' if args.native_chat else 'behavior',
+            'passed':True,'kind':'finance' if args.finance else 'maiweave' if args.maiweave else 'life-provider' if args.life_provider else 'maiwork' if args.maiwork else 'community' if args.community else 'native-chat' if args.native_chat else 'behavior',
             'baseline':pins,'cases':result['cases'],
             'cateye_emoji':reviewed['CateyeEmoji'], 'maiweave':reviewed.get('MaiWeave'), 'maiwork':reviewed.get('MaiWork'),
             'maiweave_test_entry': bool(args.maiweave and not args.maiweave_smoke),

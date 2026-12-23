@@ -9,6 +9,18 @@ import subprocess
 import zipfile
 from build import CONTROL,build,git,hashes
 
+FINANCE = ('maibot-expenses-summary-plugin', 'maibot-api-balance-plugin')
+
+
+def finance_files(folder):
+    files = ['plugin.py', '_manifest.json', 'finance_runtime.py', 'README.md', 'LICENSE', 'UPDATE_NOTES.md',
+             'config.example.toml']
+    if folder == FINANCE[0]:
+        return files + ['usage.py', 'image/财报.png']
+    if folder == FINANCE[1]:
+        return files + ['libs/__init__.py', 'libs/config.py', 'libs/providers.py', 'image/余额.png']
+    raise ValueError('Unknown finance plugin')
+
 
 def tracked_files(source):
     # NUL separation preserves Chinese names, spaces and Git's quotePath settings.
@@ -26,6 +38,7 @@ def copy_files(source,target,names):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--workspace',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--finance', action='store_true', help='Include the two finance plugins from clean local checkouts')
     p.add_argument('--host-source',type=Path,help='Official Host Git checkout containing the locked commit')
     p.add_argument('--adapter-source',type=Path,help='Official adapter Git checkout containing the locked commit')
     p.add_argument('--maiwork-source',type=Path,help='Include original MaiWork from the reviewed checkout')
@@ -42,10 +55,15 @@ def main():
         build(source,kind,out/kind)
     pins={}
     core=('maibot-maiIdentity-plugin','maibot-maihush-plugin')
-    for folder in core:
+    for folder in core + (FINANCE if a.finance else ()):
         source=root/folder
         if git(source,'status','--porcelain').strip(): raise RuntimeError('Uncommitted source: '+folder)
         names=tracked_files(source)
+        if folder in FINANCE:
+            expected = finance_files(folder)
+            if set(expected) - set(names):
+                raise RuntimeError('Missing finance source: '+folder)
+            names = expected
         copy_files(source,out/'plugins'/folder,names)
         pins[folder]={'commit':git(source,'rev-parse','HEAD').decode().strip(),
                       'version':json.loads((source/'_manifest.json').read_text(encoding='utf-8'))['version']}
@@ -56,6 +74,7 @@ def main():
     (out/'core-versions.json').write_text(json.dumps(pins,indent=2)+'\n',encoding='utf-8')
     version=json.loads((CONTROL/'baseline.json').read_text(encoding='utf-8'))['adaptation_version']
     (out/'README.md').write_text(f'# MaiTogether {version}\n\n'
+        + ('费用与余额插件已包含，见[授权与配置](maintenance/docs/plugins/finance.md)。\n\n' if a.finance else '')
         + ('包内包含 MaiWeave，设置见 [插件说明](maintenance/docs/plugins/maiweave.md)。\n\n' if a.maiweave_source else 'MaiWeave 请按[插件说明](maintenance/docs/plugins/maiweave.md)另行安装。\n\n') +
         f'`host/` 为组装后的 Host {baseline["host"]["tag"]}；将 `plugins/` 中的插件及 `adapter/` 连接器安装到所选 Bot 实例的插件目录，同一插件仅保留一份。\n\n'
         f'安装步骤和账号、群号设置见 [安装说明](maintenance/docs/setup.md#从成品包安装)。SDK 使用 {baseline["sdk"]["tag"]}，详见 maintenance/baseline.json。\n\n'
