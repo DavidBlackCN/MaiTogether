@@ -4,11 +4,13 @@
 
 ## 安装和首次检查
 
-可按需安装财务总结 2.1.0 和 API 余额查询 2.2.0。使用带财务插件的 MaiTogether 包时，复制其中对应的插件目录即可。单独安装时将插件包解压到当前实例的 `plugins/`，同一插件只保留一份。源码仓库为[财务总结](https://github.com/DavidBlackCN/maibot-expenses-summary-plugin)（选 `v2` 分支）和 [API 余额查询](https://github.com/DavidBlackCN/maibot-api-balance-plugin)（选 `main`）。安装前核对 `_manifest.json` 中的版本。
+可按需安装财务总结 2.1.0 和 API 余额查询 2.3.0。使用带财务插件的 MaiTogether 包时，复制其中对应的插件目录即可。单独安装时将插件包解压到当前实例的 `plugins/`，同一插件只保留一份。源码仓库为[财务总结](https://github.com/DavidBlackCN/maibot-expenses-summary-plugin)（选 `v2` 分支）和 [API 余额查询](https://github.com/DavidBlackCN/maibot-api-balance-plugin)（选 `main`）。安装前核对 `_manifest.json` 中的版本。
 
 1. 在各插件的 **私聊**（`private`）里把自己的 QQ 号加入 `ids`。默认还会用 [MaiIdentity](maiidentity.md) 核对管理员身份。独立安装可关闭 `admin_only`，仅使用名单。
 2. 发 `/今日财报`，核对各模型的调用次数、Token、费用和占比。`/昨日财报`、`/七日财报`、`/本周财报` 分别统计昨天、今天以前的七个完整自然日和本周至今。`unit` 只改显示，不换汇。达到宿主滚动排名的 50 个模型上限时，费用只报小计。
 3. 在余额插件的“账户 → 查询渠道”添加账户。查 DeepSeek 官方余额时，选 `deepseek`，填 API Key 并启用即可，站点和其他平台专用字段保持默认。私聊要查全部账户时，在“私聊 → 渠道查询范围”选 `all`，再发 `/余额 deepseek` 验证。同一平台的多个账户可分别填写唯一简称，如 `主号` 和 `备用号`。简称会显示在图片和文字报告中，也用于筛选和群聊授权。列表编辑器可能显示凭据，避免分享配置页。
+
+New API 会自动读取站点显示单位，无需填写汇率。如果之前按点数设置了非零的 `threshold`，请改用站点显示单位。站点没有提供有效换算信息时，报告保留原始点数，暂停这次提醒线比较，零余额和负余额仍有提示。
 
 ## 分别设置私聊和群聊
 

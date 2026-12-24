@@ -16,7 +16,9 @@ def configure(configs):
                                     "unit": "元", "mode": "text"}
     configs["balance"]["private"]["channel_mode"] = "all"
     configs["balance"]["settings"] = {"channels": [
-        {"type": "deepseek", "alias": "主号", "enabled": True, "api_key": "fixture-only"}]}
+        {"type": "deepseek", "alias": "主号", "enabled": True, "api_key": "fixture-only"},
+        {"type": "newapi", "alias": "自建站", "enabled": True, "api_key": "fixture-site",
+         "base_url": "https://newapi.invalid", "user_id": "12345", "threshold": 20}]}
 
 
 def seed_usage():
@@ -98,6 +100,7 @@ async def run_cases(values):
     await c.command("/余额")
     assert len(c.writes) == n + 1 and "23.45 CNY" in str(c.writes[-1])
     assert "DeepSeek · 主号" in str(c.writes[-1])
+    assert "自建站" not in str(c.writes[-1])
     c.cases.append("finance_group_balance_opt_in")
     for mode, aliases, expected in (("blacklist", ["主号"], "没有匹配的启用渠道"),
                                     ("whitelist", [], "渠道白名单为空"), ("all", [], "23.45 CNY")):
@@ -108,6 +111,11 @@ async def run_cases(values):
         assert len(c.writes) == n + 1 and expected in str(c.writes[-1])
         assert ("23.45 CNY" in str(c.writes[-1])) == (mode == "all")
     c.cases.append("finance_channel_modes_after_reload")
+    n = len(c.writes)
+    await c.command("/余额 自建站")
+    assert len(c.writes) == n + 1
+    assert all(s in str(c.writes[-1]) for s in ("New API · 自建站", "18 CNY", "低于提醒线"))
+    c.cases.append("newapi_site_currency_and_threshold")
     assert (await c.command("/maihush mute 5m"))[0]
     n = len(c.writes)
     await c.command("/今日财报")
@@ -153,4 +161,6 @@ async def run_cases(values):
         await asyncio.sleep(.4)
         assert len(c.writes) == n + 1
         assert ("昨日模型开销" if name == "expenses" else "23.45 CNY") in str(c.writes[-1])
+        if name == "balance":
+            assert "18 CNY" in str(c.writes[-1])
         c.cases.append("finance_daily_once_" + name)
