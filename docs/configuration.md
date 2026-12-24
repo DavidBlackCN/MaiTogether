@@ -38,7 +38,7 @@
 
 `cross_target_plugins` 允许插件从一个会话向另一个受管理目标发起动作。群聊示例为 `[]`；空间示例只允许 MaiWeave 从聊天入口触发自己的空间发布。只在确实需要跨群功能时扩大名单。
 
-只需私聊查余额或手动查财报时，无需增加群后台权限。[财务总结](plugins/finance.md)的每日群报需要 `davidblackcn.maibot-expenses-summary-plugin`。更新已有配置时只给准备接收日报的群添加该 ID。
+手动查询财报或余额无需增加群后台权限。启用[每日群推送](plugins/finance.md)时，在目标群按需添加 `davidblackcn.maibot-expenses-summary-plugin` 或 `davidblackcn.maibot-api-balance-plugin`。
 
 ## 管理权限
 

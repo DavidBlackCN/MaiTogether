@@ -79,10 +79,9 @@ async def official():
         public_base_url="http://127.0.0.1:1", status_path=work / "status.json").to_env()
     config = {}
     configure(config)
-    config["expenses"]["report"].update(tool_sessions=[stream], group_tool=False)
+    config["expenses"]["private"].update(tool_sessions=[stream], tool=True, tool_models=True)
     for folder, data in config.items():
-        data["access"] = {"source": "local", "admins": ["10001"]}
-        data["display"]["mode"] = "image"
+        data["private"].update(admin_only=False, mode="image")
         (work / "plugins" / REPOS[folder] / "config.toml").write_text(tomli_w.dumps(data), encoding="utf8")
     from src.plugin_runtime.integration import get_plugin_runtime_manager
     from src.plugin_runtime.host.supervisor import PluginSupervisor
@@ -102,7 +101,7 @@ async def official():
 
     async def capture(plugin_id, capability, args):
         if capability == "llm.generate":
-            return {"success": True, "response": "花费{费用}。", "model_name": "fixture"}
+            return {"success": True, "response": "今天调用了{次数}，花了{费用}。", "model_name": "fixture"}
         if capability == "render.html2png":
             cards[plugin_id] = args["html"]
             return {"success": True, "result": {"image_base64": "Zml4dHVyZQ=="}}
@@ -120,7 +119,7 @@ async def official():
     try:
         assert {EXP, BAL} <= supervisor._registered_plugins.keys()
         seed_usage()
-        for plugin_id, text, expected in [(EXP, "/今日财报", "花费2.25 元"), (BAL, "/余额", "23.45 CNY")]:
+        for plugin_id, text, expected in [(EXP, "/今日财报", "花了2.25 元"), (BAL, "/余额", "23.45 CNY")]:
             msg = SessionMessage(message_id=uuid4().hex, timestamp=datetime.now(), platform="qq")
             msg.message_info = MessageInfo(user_info=UserInfo("10001", "test"))
             msg.account_id, msg.session_id, msg.scope = "123456789", stream, None
@@ -130,9 +129,15 @@ async def official():
             if not real_render:
                 assert expected in cards.get(plugin_id, ""), (result, outputs, cards.keys())
             assert outputs[-1] == (plugin_id, "send.image", stream), outputs
-        result = await service.invoke_tool_as_tool(ToolInvocation("expenses_summary", arguments={"period": "today"}),
+        result = await service.invoke_tool_as_tool(ToolInvocation("expenses_summary_private", arguments={"period": "today"}),
             ToolExecutionContext(stream_id=stream, session_id=stream, platform="qq", is_group_chat=False, user_id="10001"))
-        assert result.success and "17 次" in result.content and len(outputs) == 2, result
+        assert result.success and "DeepSeek-Chat · 324 次 · 570,800 Token" in result.content and len(outputs) == 2, result
+        assert "Local-Embedding · 532 次 · 280,000 Token · 0 元" in result.content
+        other = await service.invoke_tool_as_tool(
+            ToolInvocation("expenses_summary_private", arguments={"stream_id": stream, "user_id": "10001"}),
+            ToolExecutionContext(stream_id="group", session_id="group", platform="qq",
+                                 is_group_chat=True, group_id="987654321", user_id="10001"))
+        assert not other.success and len(outputs) == 2, other
     finally:
         await supervisor.stop()
         if real_render:

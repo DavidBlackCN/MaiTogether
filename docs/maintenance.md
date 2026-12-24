@@ -88,7 +88,7 @@ python tools/run_native.py --finance --workspace .. --host ../control-build/host
 python tools/test_finance.py --workspace .. --host ../official-host --output ../official-finance-check --browser /path/to/chromium
 ```
 
-第一条通过原生 Runner 检查管理员、群摘要、问答会话、静音、睡眠、配置更新和定时去重。可加 `--maiweave <路径> --maiwork <路径>` 验证与锁定社区版本共存。第二条单测未打补丁的官方宿主，`--deps` 可追加对应版本的依赖目录，省略 `--browser` 时只检查 HTML 和发送请求。统计使用隔离数据库，两种测试均替换平台响应、模型与 QQ 发送。
+第一条通过原生 Runner 检查管理员、具名和匿名财报、群余额授权、问答会话、静音、睡眠、配置更新和定时去重。可加 `--maiweave <路径> --maiwork <路径>` 验证与锁定社区版本共存。第二条单测未打补丁的官方宿主，`--deps` 可追加对应版本的依赖目录，省略 `--browser` 时只检查 HTML 和发送请求。统计使用隔离数据库，两种测试均替换平台响应、模型与 QQ 发送。
 
 两仓各自携带 `finance_runtime.py`，修改公共卡片或发送规则时同步两份。`tests/test_finance_bundle.py` 会在两仓齐备时检查一致性。`tools/package.py` 加 `--finance` 从干净的插件检出按文件清单打包，并在 `core-versions.json` 记录版本与提交。默认成品包不包含这两个插件。
 

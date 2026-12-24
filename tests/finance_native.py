@@ -9,12 +9,13 @@ BAL = "davidblackcn.maibot-api-balance-plugin"
 
 def configure(configs):
     for name in ("expenses", "balance"):
-        configs[name] = {"plugin": {"enabled": True, "config_version": "2.0.0"},
-                         "display": {"mode": "text"}, "access": {"source": "identity"}}
-    configs["expenses"]["report"] = {"groups": ["987654321"], "group_tool": True,
-                                    "unit": "元", "commentary": True, "task": "test"}
+        configs[name] = {"plugin": {"enabled": True, "config_version": "2.1.0"},
+                         "private": {"ids": ["10001"], "mode": "text"}}
+    configs["expenses"]["private"].update(unit="元", commentary=True, task="test")
+    configs["expenses"]["group"] = {"enabled": True, "ids": ["987654321"], "tool": True,
+                                    "unit": "元", "mode": "text"}
     configs["balance"]["settings"] = {"channels": [
-        {"type": "deepseek", "enabled": True, "api_key": "fixture-only"}]}
+        {"type": "deepseek", "alias": "main", "enabled": True, "api_key": "fixture-only"}]}
 
 
 def seed_usage():
@@ -22,9 +23,16 @@ def seed_usage():
     from src.common.database.database_model import StatisticsModelHourly
     from sqlmodel import Session
     with Session(engine) as session:
-        session.add(StatisticsModelHourly(bucket_time=datetime.now().replace(minute=0, second=0, microsecond=0),
-                    request_type="chat", module_name="test", provider_name="fixture", model_name="private-model",
-                    request_count=17, prompt_tokens=70, completion_tokens=20, total_tokens=90, cost=2.25))
+        hour = datetime.now().replace(minute=0, second=0, microsecond=0)
+        for name, calls, prompt, reply, cost in [
+            ("DeepSeek-Chat", 324, 527000, 43800, 1.53),
+            ("Qwen-Plus", 89, 223840, 11200, 0.54),
+            ("Vision-Mini", 17, 38800, 6400, 0.18),
+            ("Local-Embedding", 532, 280000, 0, 0),
+        ]:
+            session.add(StatisticsModelHourly(bucket_time=hour, request_type="chat", module_name="test",
+                        provider_name="fixture", model_name=name, request_count=calls, prompt_tokens=prompt,
+                        completion_tokens=reply, total_tokens=prompt + reply, cost=cost))
         session.commit()
 
 
@@ -55,11 +63,13 @@ async def run_cases(values):
     for text, expected in [("/余额", "23.45 CNY"), ("/今日财报", "本期花了2.25 元")]:
         result = await private(text)
         assert len(c.writes) == n + 1 and expected in str(c.writes[-1]), (text, result, c.writes[n:])
+        if text == "/今日财报":
+            assert "DeepSeek-Chat" in str(c.writes[-1]) and "324 次 · 570,800 Token" in str(c.writes[-1])
         n += 1
     c.cases.append("finance_identity_admin_private_balance_and_comment")
     result = await c.tool("expenses_summary", {"period": "today"})
-    assert result.success and "17 次" in result.content and "90 Token" in result.content, result
-    assert "private-model" not in result.content and len(c.writes) == n
+    assert result.success and "962 次" in result.content and "1,131,040 Token" in result.content, result
+    assert "DeepSeek-Chat · 324 次 · 570,800 Token" in result.content and len(c.writes) == n
     other = await service.invoke_tool_as_tool(
         ToolInvocation("expenses_summary", arguments={"stream_id": c.stream, "group_id": "987654321"}),
         ToolExecutionContext(session_id="other", stream_id="other", group_id="99999",
@@ -68,8 +78,24 @@ async def run_cases(values):
     c.cases.append("finance_read_only_tool_and_actual_session_scope")
     result = await c.command("/今日财报")
     assert len(c.writes) == n + 1 and "2.25 元" in str(c.writes[-1]), (result, c.writes[n:])
-    assert "private-model" not in str(c.writes[-1])
+    assert "DeepSeek-Chat" in str(c.writes[-1])
+    c.cases.append("finance_named_group_default")
+    c.configs["expenses"]["group"]["details"] = "anonymous"
+    assert await c.supervisor.notify_plugin_config_updated(EXP, config_data=c.configs["expenses"], config_version="2.1.0")
+    result = await c.tool("expenses_summary", {"period": "today"})
+    assert result.success and "DeepSeek-Chat" not in result.content and "模型 01" in result.content, result
+    await c.command("/今日财报")
+    assert "DeepSeek-Chat" not in str(c.writes[-1])
+    assert "模型 01" in str(c.writes[-1]) and "324 次 · 570,800 Token" in str(c.writes[-1])
     c.cases.append("finance_redacted_group_report")
+    n = len(c.writes)
+    await c.command("/余额")
+    assert len(c.writes) == n
+    cfg = dict(c.configs["balance"], group=dict(enabled=True, ids=["987654321"], channel_aliases=["main"], mode="text"))
+    assert await c.supervisor.notify_plugin_config_updated(BAL, config_data=cfg, config_version="2.1.0")
+    await c.command("/余额")
+    assert len(c.writes) == n + 1 and "23.45 CNY" in str(c.writes[-1])
+    c.cases.append("finance_group_balance_opt_in")
     assert (await c.command("/maihush mute 5m"))[0]
     n = len(c.writes)
     await c.command("/今日财报")
@@ -97,20 +123,21 @@ async def run_cases(values):
     assert len(c.writes) == n + 1
     c.cases.append("finance_sleep_denies_report")
     for name, plugin in (("expenses", EXP), ("balance", BAL)):
-        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=c.configs[name], config_version="2.0.0")
+        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=c.configs[name], config_version="2.1.0")
     c.cases.append("finance_config_reload")
     # Exercise the timer in the real Runner and reconfigure in the same minute.
     for name, plugin in (("expenses", EXP), ("balance", BAL)):
         if datetime.now().second >= 56:
             await asyncio.sleep(61 - datetime.now().second)
         n = len(c.writes)
-        targets = {"group_ids": ["987654321"]} if name == "expenses" else {"private_ids": ["10001"]}
-        cfg = dict(c.configs[name], schedule=dict(enabled=True, time=datetime.now().strftime("%H:%M"), **targets))
-        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version="2.0.0")
+        section, target = ("group", "987654321") if name == "expenses" else ("private", "10001")
+        cfg = dict(c.configs[name])
+        cfg[section] = dict(cfg[section], daily=True, time=datetime.now().strftime("%H:%M"), recipients=[target])
+        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version="2.1.0")
         async def sent():
             return len(c.writes) > n
         await c.wait(sent)
-        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version="2.0.0")
+        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version="2.1.0")
         await asyncio.sleep(.4)
         assert len(c.writes) == n + 1
         assert ("昨日模型开销" if name == "expenses" else "23.45 CNY") in str(c.writes[-1])
