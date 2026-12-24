@@ -11,14 +11,14 @@ MaiTogether 修改 **11 个 Host 官方文件、5 个 QQ 连接器官方文件**
 | `plugin_runtime/capabilities/registry.py` | 注册发送检查及发送结果接口 |
 | `plugin_runtime/host/capability_service.py` | 校验调用来源和原会话标记，逐次记录聊天消息的发送结果 |
 | `plugin_runtime/host/supervisor.py` | 记录一次真实调用的起止 |
-| `plugin_runtime/runner/runner_main.py` | 注册请求时接入 Host 的调用信息，插件调用能力时回传本次引用 |
+| `plugin_runtime/runner/runner_main.py` | 注册请求时接入 Host 的调用信息，插件调用能力时回传本次引用。在 MaiWork 0.17.1 启动前，给该插件的群画像读取流程加上接单限制 |
 | `plugin_runtime/component_query.py` | 从命令和工具入口记录发送者、目标会话，让已启用的 Cateye 表情回应工具直接出现在工具列表 |
 | `plugin_runtime/capabilities/data.py` | 按传输大小限制随机表情包的单批返回量 |
 | `llm_models/model_client/base_client.py` | 配置重载后，等使用旧客户端的请求结束再关闭连接 |
 | `llm_models/utils_model.py` | 在模型请求和重试期间记录客户端的使用情况，退出时释放 |
 | `platform_io/manager.py` | 检查标准消息发送 |
 | `plugin_runtime/host/hook_dispatcher.py` | 处理 MaiWork 的提及状态和进度命令、MaiWeave 的日常自拍请求和胼胝体的再审信号。Hook 熔断时报告失败 |
-| `maisaka/reasoning_engine.py` | 对即时请求展示已启用的专用工具，排除本轮的 MaiWork 派单并检查模型返回的工具调用 |
+| `maisaka/reasoning_engine.py` | 对即时请求展示已启用的专用工具。执行 MaiWork 派单前，将模型返回的编号还原后与本轮收到的消息核对，排除旧消息和专用插件请求 |
 
 Host 判断谁发起动作、发往哪里。插件参数中的 `is_owner` 等字段不作为授权依据，后台任务也不能长期继承一次管理员命令的权限。
 

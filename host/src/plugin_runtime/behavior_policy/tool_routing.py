@@ -98,6 +98,23 @@ def turn_tools(messages):
     return (), ''
 
 
+def handoff_sources(messages, now):
+    """Only newly ingested messages can authorize a Planner handoff.
+
+    Trigger fallbacks on timers and continuations may refer to old history.
+    A stale backlog on startup is not a new instruction either.
+    """
+    sources = set()
+    for message in messages:
+        mid = str(message.message_id or '').strip()
+        text = (message.processed_plain_text or '').strip()
+        if not mid or not text or text.startswith(('/', '!', '#', '！')) or dedicated_tools(text):
+            continue
+        if abs(now - message.timestamp.timestamp()) <= 600:
+            sources.add(mid)
+    return sources
+
+
 _plain_selfie = ContextVar('maiweave_plain_selfie', default='')
 
 

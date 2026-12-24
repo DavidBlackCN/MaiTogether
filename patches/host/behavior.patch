@@ -72,23 +72,26 @@
              await asyncio.to_thread(mark_request_final_failure, last_exception)
 --- a/src/maisaka/reasoning_engine.py
 +++ b/src/maisaka/reasoning_engine.py
-@@ -14,6 +14,7 @@
+@@ -14,6 +14,9 @@
  import uuid
  
  from src.A_memorix.core.retrieval.dual_path import summarize_retrieval_logs
-+from src.plugin_runtime.behavior_policy.tool_routing import exclude_tool, selfie_request, tool_key, turn_tools
++from src.plugin_runtime.behavior_policy.tool_routing import (
++    WORK, exclude_tool, handoff_sources, selfie_request, tool_key, turn_tools,
++)
  from src.chat.heart_flow.heartFC_utils import CycleDetail
  from src.chat.message_receive.message import SessionMessage
  from src.common.data_models.message_component_data_model import (
-@@ -205,6 +206,7 @@
+@@ -205,6 +208,8 @@
      planner_ended_at: Optional[float] = None
      current_stage_started_at: float = 0.0
      action_tool_count: int = 0
 +    dedicated_tools: tuple[tuple[str, str], ...] = ()
++    maiwork_sources: set[str] = field(default_factory=set)
      response: Optional[ChatResponse] = None
      reply_target_message: Optional[SessionMessage] = None
      planner_extra_lines: list[str] = field(default_factory=list)
-@@ -316,6 +318,7 @@
+@@ -316,6 +321,7 @@
      async def _build_action_tool_definitions(
          self,
          selected_history: Optional[list[LLMContextMessage]] = None,
@@ -96,7 +99,7 @@
      ) -> tuple[list[ToolDefinitionInput], str]:
          """构造 Action Loop 阶段可见的工具定义与 deferred tools 提示。"""
  
-@@ -330,6 +333,12 @@
+@@ -330,6 +336,12 @@
          deferred_tool_specs: list[ToolSpec] = []
          passive_replyer = self.passive_replyer_enabled
          for tool_spec in tool_specs:
@@ -109,7 +112,7 @@
              if tool_spec.provider_name == "maisaka_builtin":
                  if not is_builtin_tool_in_action_stage(tool_spec, passive_replyer=passive_replyer):
                      continue
-@@ -836,7 +845,9 @@
+@@ -836,7 +848,9 @@
              self._runtime._update_stage_status("组织上下文", "正在准备：可用工具", round_text=round_text)
              started = time.perf_counter()
              try:
@@ -120,7 +123,7 @@
              finally:
                  context_timings["可用工具"] = time.perf_counter() - started
  
-@@ -1278,6 +1289,7 @@
+@@ -1278,6 +1292,7 @@
  
                  cached_messages = turn_start_context.cached_messages
                  trigger_message = turn_start_context.trigger_message
@@ -128,7 +131,7 @@
  
                  if turn_start_context.silent_reply_frequency:
                      await self._handle_silent_turn(
-@@ -1305,6 +1317,7 @@
+@@ -1305,6 +1320,7 @@
                          if pending_round_messages:
                              cached_messages = pending_round_messages
                              trigger_message = pending_round_messages[-1]
@@ -136,7 +139,7 @@
                          if (
                              round_index == self._runtime._max_internal_rounds - 1
                              and self._turn_tool_call_counts
-@@ -1319,13 +1332,18 @@
+@@ -1319,13 +1335,20 @@
                              await self._post_process_chat_history_after_cycle(cycle_detail, consume_references=False)
  
                              self._runtime._start_planner_continuation()
@@ -149,6 +152,8 @@
 -                            )
 +                            recent = routing_messages if self._runtime.chat_stream.is_group_session else [trigger_message]
 +                            state.dedicated_tools, request_text = turn_tools(recent)
++                            if self._runtime.chat_stream.is_group_session:
++                                state.maiwork_sources = handoff_sources(cached_messages, time.time())
 +                            if state.dedicated_tools:
 +                                logger.info(f"{self._runtime.log_prefix} 本轮优先工具={state.dedicated_tools[0][1]}")
 +                            with selfie_request(state.dedicated_tools, request_text):
@@ -162,7 +167,7 @@
                              cycle_detail.time_records["planner"] = state.planner_duration_ms / 1000
                              # logger.info(
                              #     f"{self._runtime.log_prefix} 规划器执行完成: "
-@@ -1362,6 +1380,7 @@
+@@ -1362,6 +1385,7 @@
  
                              cached_messages = interrupt_result.retry_messages
                              trigger_message = interrupt_result.retry_messages[-1]
@@ -170,7 +175,7 @@
                              continue
                          except asyncio.CancelledError:
                              state.cycle_end = CycleEnd("cancelled", "思考任务已取消，本轮结束。")
-@@ -2502,6 +2521,13 @@
+@@ -2502,6 +2526,22 @@
                  result = ToolExecutionResult(
                      tool_name=invocation.tool_name, success=False,
                      error_message=f"未执行：前面的 reply 已选择 after_reply={reply_pause}。",
@@ -181,6 +186,15 @@
 +                result = ToolExecutionResult(
 +                    tool_name=invocation.tool_name, success=False,
 +                    error_message="本轮应由专用工具处理，未创建后台任务或生成其他图片。请使用本轮可用的专用工具或说明限制。",
++                )
++            elif (invocation.tool_name in tool_spec_map
++                  and tool_key(tool_spec_map[invocation.tool_name]) == WORK
++                  and str(invocation.arguments.get("msg_id") or "").strip() not in state.maiwork_sources):
++                is_unexpanded_tool = False
++                result = ToolExecutionResult(
++                    tool_name=invocation.tool_name, success=False,
++                    error_message="未派单。仅可使用本轮新收到的工作请求编号，请勿改用其他消息编号重试。"
++                                  "如需按旧消息派单，请群友引用原消息发送 /mw do。",
                  )
              elif self.passive_replyer_enabled and invocation.tool_name == "reply":
                  result = ToolExecutionResult(

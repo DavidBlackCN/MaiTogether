@@ -111,6 +111,13 @@ async def check_routing(c):
         result = engine._append_tool_execution_result.call_args.args[1]
         assert not result.success and '未创建后台任务' in result.error_message
         assert 'tool_search' not in result.error_message
+        state = CycleRuntimeState(maiwork_sources={'-9250'})
+        await engine._handle_tool_calls([ToolCall('old','maiwork_handoff',{'kind':'task','msg_id':'-9200'})],
+                                        '', Mock(), state)
+        invoke.assert_not_awaited()
+        result = engine._append_tool_execution_result.call_args.args[1]
+        assert not result.success and '本轮新收到' in result.error_message
+        c.cases.append('planner_rejects_previous_message_id_on_unrelated_turn')
     c.cases.append('stale_handoff_rejected_before_plugin_invocation')
     db = (c.work/'maiwork-data/maiwork.db').as_uri()+'?mode=ro'
     with closing(sqlite3.connect(db, uri=True)) as conn:

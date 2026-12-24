@@ -18,6 +18,8 @@
           "src/plugin_runtime/behavior_policy/actions.py",
           "src/plugin_runtime/behavior_policy/context.py",
           "src/plugin_runtime/behavior_policy/runner.py",
+          "src/plugin_runtime/behavior_policy/maiwork.py",
+          "src/plugin_runtime/behavior_policy/tool_routing.py",
           "src/plugin_runtime/behavior_policy/runtime.py",
           "src/plugin_runtime/behavior_policy/life.py",
           "src/plugin_runtime/behavior_policy/delivery.py",
@@ -41,8 +43,7 @@
           "src/maisaka/reasoning_engine.py"
         ],
         "modules": [
-          "src/plugin_runtime/behavior_policy/platform.py",
-          "src/plugin_runtime/behavior_policy/tool_routing.py"
+          "src/plugin_runtime/behavior_policy/platform.py"
         ]
       },
       "adapter": {
