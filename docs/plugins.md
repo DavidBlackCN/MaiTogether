@@ -15,7 +15,7 @@
 | 插件 | 用途 | 仓库 |
 | --- | --- | --- |
 | [财务总结](plugins/finance.md)（2.1.0，`v2` 分支） | 分模型查询调用次数、Token 与费用，支持授权问答 | [DavidBlackCN/maibot-expenses-summary-plugin](https://github.com/DavidBlackCN/maibot-expenses-summary-plugin) |
-| [API 余额查询](plugins/finance.md)（2.1.0） | 按私聊和群聊名单查询渠道余额、配额和套餐余量 | [DavidBlackCN/maibot-api-balance-plugin](https://github.com/DavidBlackCN/maibot-api-balance-plugin) |
+| [API 余额查询](plugins/finance.md)（2.2.0） | 按私聊和群聊名单查询渠道余额、配额和套餐余量 | [DavidBlackCN/maibot-api-balance-plugin](https://github.com/DavidBlackCN/maibot-api-balance-plugin) |
 
 ## 回复优化
 

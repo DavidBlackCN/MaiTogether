@@ -6,9 +6,10 @@ _original = httpx.AsyncHTTPTransport.handle_async_request
 
 async def _fake_balance(self, request):
     if str(request.url) == "https://api.deepseek.com/user/balance":
-        assert request.headers["Authorization"] == "Bearer fixture-only"
+        balances = {"Bearer fixture-only": "23.45", "Bearer fixture-backup": "8.60"}
+        amount = balances[request.headers["Authorization"]]
         return httpx.Response(200, json={"is_available": True, "balance_infos": [
-            {"currency": "CNY", "total_balance": "23.45"}]})
+            {"currency": "CNY", "total_balance": amount}]})
     return await _original(self, request)
 
 

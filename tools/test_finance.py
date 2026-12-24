@@ -80,6 +80,8 @@ async def official():
     config = {}
     configure(config)
     config["expenses"]["private"].update(tool_sessions=[stream], tool=True, tool_models=True)
+    config["balance"]["settings"]["channels"].append(
+        {"type": "deepseek", "alias": "备用号", "enabled": True, "api_key": "fixture-backup"})
     for folder, data in config.items():
         data["private"].update(admin_only=False, mode="image")
         (work / "plugins" / REPOS[folder] / "config.toml").write_text(tomli_w.dumps(data), encoding="utf8")
@@ -128,6 +130,9 @@ async def official():
             result = await executor(message=msg, matched_groups=groups, plugin_config={})
             if not real_render:
                 assert expected in cards.get(plugin_id, ""), (result, outputs, cards.keys())
+                if plugin_id == BAL:
+                    assert "DeepSeek · 主号" in cards[BAL] and "DeepSeek · 备用号" in cards[BAL]
+                    assert "8.6 CNY" in cards[BAL] and "fixture-" not in cards[BAL]
             assert outputs[-1] == (plugin_id, "send.image", stream), outputs
         result = await service.invoke_tool_as_tool(ToolInvocation("expenses_summary_private", arguments={"period": "today"}),
             ToolExecutionContext(stream_id=stream, session_id=stream, platform="qq", is_group_chat=False, user_id="10001"))

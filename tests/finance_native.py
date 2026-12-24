@@ -8,14 +8,15 @@ BAL = "davidblackcn.maibot-api-balance-plugin"
 
 
 def configure(configs):
-    for name in ("expenses", "balance"):
-        configs[name] = {"plugin": {"enabled": True, "config_version": "2.1.0"},
+    for name, version in (("expenses", "2.1.0"), ("balance", "2.2.0")):
+        configs[name] = {"plugin": {"enabled": True, "config_version": version},
                          "private": {"ids": ["10001"], "mode": "text"}}
     configs["expenses"]["private"].update(unit="元", commentary=True, task="test")
     configs["expenses"]["group"] = {"enabled": True, "ids": ["987654321"], "tool": True,
                                     "unit": "元", "mode": "text"}
+    configs["balance"]["private"]["channel_mode"] = "all"
     configs["balance"]["settings"] = {"channels": [
-        {"type": "deepseek", "alias": "main", "enabled": True, "api_key": "fixture-only"}]}
+        {"type": "deepseek", "alias": "主号", "enabled": True, "api_key": "fixture-only"}]}
 
 
 def seed_usage():
@@ -91,11 +92,22 @@ async def run_cases(values):
     n = len(c.writes)
     await c.command("/余额")
     assert len(c.writes) == n
-    cfg = dict(c.configs["balance"], group=dict(enabled=True, ids=["987654321"], channel_aliases=["main"], mode="text"))
-    assert await c.supervisor.notify_plugin_config_updated(BAL, config_data=cfg, config_version="2.1.0")
+    cfg = dict(c.configs["balance"], group=dict(enabled=True, ids=["987654321"], channel_mode="whitelist",
+                                               channel_aliases=["主号"], mode="text"))
+    assert await c.supervisor.notify_plugin_config_updated(BAL, config_data=cfg, config_version="2.2.0")
     await c.command("/余额")
     assert len(c.writes) == n + 1 and "23.45 CNY" in str(c.writes[-1])
+    assert "DeepSeek · 主号" in str(c.writes[-1])
     c.cases.append("finance_group_balance_opt_in")
+    for mode, aliases, expected in (("blacklist", ["主号"], "没有匹配的启用渠道"),
+                                    ("whitelist", [], "渠道白名单为空"), ("all", [], "23.45 CNY")):
+        n = len(c.writes)
+        cfg["group"].update(channel_mode=mode, channel_aliases=aliases)
+        assert await c.supervisor.notify_plugin_config_updated(BAL, config_data=cfg, config_version="2.2.0")
+        await c.command("/余额 1")
+        assert len(c.writes) == n + 1 and expected in str(c.writes[-1])
+        assert ("23.45 CNY" in str(c.writes[-1])) == (mode == "all")
+    c.cases.append("finance_channel_modes_after_reload")
     assert (await c.command("/maihush mute 5m"))[0]
     n = len(c.writes)
     await c.command("/今日财报")
@@ -123,7 +135,7 @@ async def run_cases(values):
     assert len(c.writes) == n + 1
     c.cases.append("finance_sleep_denies_report")
     for name, plugin in (("expenses", EXP), ("balance", BAL)):
-        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=c.configs[name], config_version="2.1.0")
+        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=c.configs[name], config_version=c.configs[name]["plugin"]["config_version"])
     c.cases.append("finance_config_reload")
     # Exercise the timer in the real Runner and reconfigure in the same minute.
     for name, plugin in (("expenses", EXP), ("balance", BAL)):
@@ -133,11 +145,11 @@ async def run_cases(values):
         section, target = ("group", "987654321") if name == "expenses" else ("private", "10001")
         cfg = dict(c.configs[name])
         cfg[section] = dict(cfg[section], daily=True, time=datetime.now().strftime("%H:%M"), recipients=[target])
-        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version="2.1.0")
+        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version=cfg["plugin"]["config_version"])
         async def sent():
             return len(c.writes) > n
         await c.wait(sent)
-        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version="2.1.0")
+        assert await c.supervisor.notify_plugin_config_updated(plugin, config_data=cfg, config_version=cfg["plugin"]["config_version"])
         await asyncio.sleep(.4)
         assert len(c.writes) == n + 1
         assert ("昨日模型开销" if name == "expenses" else "23.45 CNY") in str(c.writes[-1])
