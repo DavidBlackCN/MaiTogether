@@ -8,6 +8,14 @@ WEAVE_PLUGIN = 'ilworkcn.maiweave'
 WEAVE_API = 'evaluate_behavior'
 
 
+def is_chat_source(origin, stream):
+    """Only a reply to the current chat uses MaiWeave's conversation verdict."""
+    kind = origin.get('kind')
+    return (kind == 'host' or
+            (kind in ('command', 'tool') and origin.get('stream_id') == stream) or
+            (kind == 'background' and origin.get('_reply_stream') == stream))
+
+
 @dataclass(frozen=True)
 class LifeProvider:
     plugin_id: str = WEAVE_PLUGIN
@@ -59,11 +67,10 @@ class LifeProvider:
         supervisor = manager._get_supervisor_for_plugin(self.plugin_id)
         if supervisor is None:
             raise RuntimeError('LIFE_PROVIDER_MISSING')
-        # Only a Host chat message passing through Platform IO can use the conversation verdict.
-        host_reply = (request.get('origin', {}).get('kind') == 'host'
+        chat_reply = (not space and bool(request.get('message_id'))
                       and request.get('action') in ('platform.message', 'send_msg', 'send_private_msg', 'send_group_msg')
-                      and bool(request.get('message_id')) and not space)
-        behavior = 'conversation' if host_reply else 'proactive'
+                      and is_chat_source(request.get('origin', {}), request['stream_id']))
+        behavior = 'conversation' if chat_reply else 'proactive'
         args = {'behavior': behavior} if self.protocol == 'maiweave_behavior_v1' else {}
         token = provider_request.set(request)
         try:

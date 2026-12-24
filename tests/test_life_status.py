@@ -12,6 +12,19 @@ def verdict(**changes):
             'decision': 'allow', 'reason': 'available', 'behavior': 'proactive', **changes}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['tool', 'command'])
+@pytest.mark.parametrize('same_chat', [True, False])
+async def test_interactive_response_only_in_original_chat(kind, same_chat):
+    behavior = 'conversation' if same_chat else 'proactive'
+    manager, supervisor, entry = backend(verdict(behavior=behavior))
+    entry.public = True
+    origin = {'kind': kind, 'stream_id': REQUEST['stream_id'] if same_chat else 'elsewhere'}
+    await LifeProvider().evaluate(manager, {**REQUEST, 'origin': origin, 'action': 'send_group_msg',
+                                            'message_id': 'outgoing'})
+    assert supervisor.invoke_api.await_args.args[2] == {'behavior': behavior}
+
+
 @pytest.mark.parametrize('kind,action,message,expected', [
     ('host', 'platform.message', 'msg', 'conversation'),
     ('host', 'send_msg', 'msg', 'conversation'),

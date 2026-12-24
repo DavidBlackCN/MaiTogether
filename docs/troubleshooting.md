@@ -12,7 +12,8 @@
 
 | 原因 | 先检查什么 |
 | --- | --- |
-| `life:sleeping`、`life:busy` | MaiWeave 当前生活状态 |
+| `life:sleeping` | MaiWeave 当前是否处于睡眠静默期 |
+| `life:busy` | MaiWeave 暂停了主动交流。若只有第一段正文发出，检查 Host 是否已更新至 MaiTogether 0.7.9 及以上，重启 Host 和插件进程，再核对[分段补发条件](life-provider.md#发送前如何查询) |
 | `life:not_ready`、`life:disabled` | MaiWeave 的生活功能是否已启用、加载完成 |
 | `LIFE_PROVIDER_PROTOCOL` | MaiWeave 的行为接口版本、返回的行为类型和查询时间是否有效 |
 | `life_state_stale` | 查询时间是否过期，宿主与插件的系统时间是否一致 |

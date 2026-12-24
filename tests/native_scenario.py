@@ -116,6 +116,9 @@ async def run(work):
         behavior=json.loads((work/'behavior.json').read_text())
         behavior['targets'][0]['providers']=['life','hush']
         behavior['targets'][0]['autonomous_plugins'].append('ilworkcn.maiweave')
+        if os.environ.get('POST_PROCESSING_TEST') == '1':
+            behavior['targets'][0]['autonomous_plugins'].extend([
+                'saberlights.smart-segmentation-plugin', 'github.cateye.better-post-processing'])
         del behavior['life_provider']  # Exercise the production default.
         (work/'behavior.json').write_text(json.dumps(behavior),encoding='utf-8')
     from src.plugin_runtime.integration import get_plugin_runtime_manager

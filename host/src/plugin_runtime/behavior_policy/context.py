@@ -43,15 +43,23 @@ def host_payload(component, args, reference, control):
 
 
 def runner_payload(payload):
-    return {**payload, TRANSPORT_KEY: {'reference': runner_reference()}}
+    metadata = {'reference': runner_reference()}
+    # An after_send child may finish the reply after the hook returns. Carry only
+    # its chat identity, never a stale invocation reference or human authority.
+    state = runner_call.get()
+    if (state and state.get('reply_stream') and time.monotonic() < state['reply_until']
+            and payload.get('capability') in ('send.text', 'send.emoji', 'send.hybrid')):
+        metadata['reply_stream'] = state['reply_stream']
+    return {**payload, TRANSPORT_KEY: metadata}
 
 
 def split_payload(payload, *, from_host=False):
     clean = dict(payload)
     metadata = clean.pop(TRANSPORT_KEY, {})
-    permitted = {'reference', 'control'} if from_host else {'reference'}
+    permitted = {'reference', 'control'} if from_host else {'reference', 'reply_stream'}
     if (not isinstance(metadata, dict) or set(metadata) - permitted
             or not isinstance(metadata.get('reference', ''), str)
+            or not isinstance(metadata.get('reply_stream', ''), str)
             or (from_host and not isinstance(metadata.get('control', {}), dict))):
         raise PermissionError('BEHAVIOR_METADATA_INVALID')
     return clean, metadata
@@ -115,6 +123,8 @@ def runner_scope(payload):
     clean, metadata = split_payload(payload, from_host=True)
     state = {'reference': metadata.get('reference', ''),
              'control': deepcopy(metadata.get('control', {})), 'active': True}
+    state['reply_stream'] = state['control'].get('reply_stream')
+    state['reply_until'] = time.monotonic() + 120
     token = runner_call.set(state)
     try:
         yield clean

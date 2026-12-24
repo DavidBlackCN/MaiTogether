@@ -6,8 +6,24 @@ from .context import current
 from .runtime import get_policy, send_outcome
 
 
-async def call_with_receipt(impl, plugin, capability, args):
+REPLY_SENDS = {
+    'saberlights.smart-segmentation-plugin': {'send.text'},
+    'github.cateye.better-post-processing': {'send.emoji', 'send.hybrid'},
+}
+
+
+async def call_with_receipt(impl, plugin, capability, args, reply_stream=None):
     invocation = current.get()
+    if (reply_stream and invocation is not None and invocation.origin.get('kind') == 'background'
+            and capability in REPLY_SENDS.get(plugin, ())
+            and args.get('stream_id') == reply_stream and args.get('maisaka_source_kind') == 'guided_reply'):
+        # Keep background authorization and receipts. Only this send changes classification.
+        origin = dict(invocation.origin, _reply_stream=reply_stream)
+        token = current.set(replace(invocation, origin=origin, parent=invocation))
+        try:
+            return annotate_send_result(capability, args, await impl(plugin, capability, args))
+        finally:
+            current.reset(token)
     if (invocation is not None and capability == 'api.call'
             and args.get('api_name') in {'adapter.snowluma.qzone.send_qzone_msg', 'adapter.napcat.qzone.send_qzone_msg'}):
         operation = replace(invocation, results=[], parent=invocation)

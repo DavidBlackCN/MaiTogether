@@ -13,7 +13,7 @@ import time
 
 from .actions import MESSAGE_TARGET, category, fingerprint, text_digest
 from .context import contexts, current, outbound, provider_request, live
-from .life import LifeProvider
+from .life import LifeProvider, is_chat_source
 
 ADAPTER = 'maibot-team.snowluma-adapter'
 PROVIDERS = {
@@ -105,10 +105,17 @@ class BehaviorPolicy:
 
     def control_for(self, method, args):
         request = provider_request.get()
-        return {'version': 1, 'enabled': self.behavior_enabled,
-                'defer_send_guard': method == 'plugin.invoke_hook'
-                    and args.get('hook_name') == 'send_service.before_send' and self.delegates(args.get('message')),
-                'request': request}
+        hook = args.get('hook_name') if method == 'plugin.invoke_hook' else None
+        message = args.get('message')
+        control = {'version': 1, 'enabled': self.behavior_enabled, 'request': request,
+                   'defer_send_guard': hook == 'send_service.before_send' and self.delegates(message)}
+        if hook == 'send_service.after_send' and args.get('sent') is True and isinstance(message, dict):
+            stream = message.get('session_id')
+            source = current.get()
+            if (isinstance(stream, str) and stream and message.get('message_id')
+                    and (source is None or is_chat_source(source.origin, stream))):
+                control['reply_stream'] = stream
+        return control
 
     async def _provider(self, name, request):
         if name == 'life':

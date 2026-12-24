@@ -35,7 +35,7 @@ async def run_cases(values):
     if os.environ.get('POST_PROCESSING_TEST') == '1':
         from src.plugin_runtime.integration import get_plugin_runtime_manager
         import json
-        segments = ['今天读了几页书，', '准备休息一下再继续。']
+        segments = ['早上好呀', '今天读了几页书，', '准备休息一下再继续。']
         response = ''.join(segments)
         model_calls = []
         async def segmentation_model(plugin_id, capability, args):
@@ -45,7 +45,8 @@ async def run_cases(values):
         c.supervisor.capability_service.register_capability('llm.generate', segmentation_model)
         try:
             manager = get_plugin_runtime_manager()
-            await manager.invoke_hook('maisaka.replyer.after_response', response=response, session_id=c.stream)
+            await manager.invoke_hook('maisaka.replyer.after_response', response=response, session_id=c.stream,
+                                      reply_tool_args={})
             result = await manager.invoke_hook('maisaka.reply.before_post_process', response=response,
                 session_id=c.stream, reply_message_id='-999', reply_tool_args={},
                 skip_post_process=False, enable_splitter=True, enable_chinese_typo=True)
@@ -55,6 +56,18 @@ async def run_cases(values):
         finally:
             c.supervisor.capability_service.register_capability('llm.generate', c.model)
         c.cases.append('smart_segmentation_claims_reply_and_cateye_preserves_text')
+        from src.services.send_service import text_to_stream
+        await c.call(WEAVE, 'acceptance_state', {'kind': 'study'})
+        start = len(c.writes)
+        assert await text_to_stream(response, c.stream)
+        async def complete():
+            return len(c.writes) >= start + len(segments)
+        await c.wait(complete)
+        messages = [row['params']['message'] for row in c.writes[start:]]
+        assert [''.join(part['data']['text'] for part in parts if part['type'] == 'text')
+                for parts in messages] == segments, messages
+        await c.call(WEAVE, 'acceptance_state')
+        c.cases.append('study_sends_all_three_reply_segments_in_order')
     c.cases.append('maiweave_actual_runner_without_vita_or_coordinate')
     request={'category':'social','stream_id':c.stream,'route':dict(policy.targets[0]),'origin':{'kind':'host'}}
     async def decision(category='social'):

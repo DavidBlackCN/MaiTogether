@@ -33,7 +33,7 @@
 -            result = await impl(plugin_id, capability, args)
 +            from src.plugin_runtime.behavior_policy.delivery import call_with_receipt
 +            with contexts.receive(metadata.get("reference", ""), plugin_id):
-+                result = await call_with_receipt(impl, plugin_id, capability, args)
++                result = await call_with_receipt(impl, plugin_id, capability, args, metadata.get("reply_stream"))
              resp_payload = CapabilityResponsePayload(success=True, result=result)
              return envelope.make_response(payload=resp_payload.model_dump())
          except RPCError as e:

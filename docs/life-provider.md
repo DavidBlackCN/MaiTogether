@@ -6,8 +6,13 @@ MaiWeave 决定当前生活状态下能否聊天、能否主动交流。MaiToget
 
 | 本次发送 | 传给 MaiWeave 的 `behavior` |
 | --- | --- |
-| 普通聊天回复，经 Host 的消息发送流程发出 | `conversation` |
-| 插件发送的消息、戳一戳、贴表情、空间发布等 | `proactive` |
+| Host 普通消息、命令和工具向原会话发出的聊天回复 | `conversation` |
+| 智能分段的后续正文、Cateye 的回复分段与随回复补发的表情包 | `conversation` |
+| 独立后台推送、跨会话发送、戳一戳、给消息贴表情、空间发布等 | `proactive` |
+
+聊天回复必须经过 Host 消息发送流程并带有消息编号。工作或学习期间，MaiTogether 按普通对话向 MaiWeave 查询每段回复，是否开口由聊天流程和 MaiWeave 决定。
+
+补发必须由原会话成功发送后的 `send_service.after_send` 触发。Runner 在该回调及其派生任务中保留会话标记 120 秒。Host 核对插件、发送方式、`guided_reply` 标记和实际会话。单独填写 `guided_reply` 不会改变行为分类。回调结束后不保留原调用权限，插件仍需有后台发送权限。
 
 `life.py` 根据 Host 记录的调用来源、动作和消息编号选择参数。每次检查只查询一次。MaiWeave 返回 `allow / available` 后继续检查该目标的其他限制。返回 `defer`、`unknown` 或 `abstain` 时停止本次发送，日志保留 MaiWeave 给的原因。会话内的晚安告别由 MaiWeave 自身的发言钩子处理。
 
