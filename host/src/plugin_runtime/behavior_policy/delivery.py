@@ -2,7 +2,7 @@
 from dataclasses import replace
 import asyncio
 
-from .context import current
+from .context import CHAT_SENDS, contexts, current
 from .runtime import get_policy, send_outcome
 
 
@@ -12,18 +12,24 @@ REPLY_SENDS = {
 }
 
 
-async def call_with_receipt(impl, plugin, capability, args, reply_stream=None):
+async def call_with_receipt(impl, plugin, capability, args, reply_stream=None, result_tag=None):
     invocation = current.get()
-    if (reply_stream and invocation is not None and invocation.origin.get('kind') == 'background'
-            and capability in REPLY_SENDS.get(plugin, ())
-            and args.get('stream_id') == reply_stream and args.get('maisaka_source_kind') == 'guided_reply'):
-        # Keep background authorization and receipts. Only this send changes classification.
-        origin = dict(invocation.origin, _reply_stream=reply_stream)
-        token = current.set(replace(invocation, origin=origin, parent=invocation))
+    stream = args.get('stream_id')
+    follow_up = (reply_stream and capability in REPLY_SENDS.get(plugin, ())
+                 and stream == reply_stream and args.get('maisaka_source_kind') == 'guided_reply')
+    task_result = (result_tag and capability in CHAT_SENDS and contexts.matches_result(result_tag, plugin, capability, args))
+    if invocation is not None and capability in CHAT_SENDS:
+        # A previous send in the same tool must not mask a denial (or unknown delivery) on this one.
+        origin = invocation.origin
+        if invocation.plugin == plugin and origin.get('kind') == 'background' and (follow_up or task_result):
+            origin = dict(origin, _reply_stream=stream)
+        operation = replace(invocation, origin=origin, results=[], parent=invocation)
+        token = current.set(operation)
         try:
             return annotate_send_result(capability, args, await impl(plugin, capability, args))
         finally:
             current.reset(token)
+            invocation.results.extend(operation.results)
     if (invocation is not None and capability == 'api.call'
             and args.get('api_name') in {'adapter.snowluma.qzone.send_qzone_msg', 'adapter.napcat.qzone.send_qzone_msg'}):
         operation = replace(invocation, results=[], parent=invocation)
@@ -45,7 +51,14 @@ def annotate_send_result(capability, args, result):
     if (capability in {'send.text', 'send.emoji', 'send.image', 'send.forward',
                        'send.hybrid', 'send.command', 'send.custom'}
             and args.get('return_details') and isinstance(result, dict) and 'sent' in result):
-        return {**result, 'behavior_state': send_outcome(result['sent'])}
+        annotated = {**result, 'behavior_state': send_outcome(result['sent'])}
+        invocation = current.get()
+        if (not result['sent'] and not result.get('error') and annotated['behavior_state'] == 'not_submitted'
+                and invocation and invocation.results and invocation.results[-1].get('state') == 'denied'):
+            reason = invocation.results[-1].get('reason', '')
+            if reason.startswith(('life:', 'hush:')):
+                annotated['error'] = reason
+        return annotated
     return result
 
 

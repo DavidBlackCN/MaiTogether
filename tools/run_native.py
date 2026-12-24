@@ -15,8 +15,12 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTROL = Path(__file__).resolve().parents[1]
 
 
-def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=None, segmentation=None, smart_poke=None, weave_smoke=False, maiwork=None, finance=False):
+def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=None, segmentation=None, smart_poke=None, weave_smoke=False, maiwork=None, finance=False, drawpic=None, corpus=None):
     sources = {name: workspace / name for name in ('maibot-maihush-plugin', 'maibot-maiIdentity-plugin')}
+    if drawpic:
+        sources['drawpic'] = drawpic
+    if corpus:
+        sources['corpus'] = corpus
     if finance:
         sources.update(expenses=workspace/'maibot-expenses-summary-plugin', balance=workspace/'maibot-api-balance-plugin')
     sources.update(adapter=adapter_source,
@@ -38,6 +42,8 @@ def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=
                                          for p in relative.parts)
                     or path.suffix not in ('.py', '.json', '.sql', '.txt', '.html') or path.name == 'requirements.txt'):
                 continue
+            if name in ('drawpic', 'corpus') and path.suffix != '.py' and relative.as_posix() != '_manifest.json':
+                continue
             dest = target / relative
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
@@ -51,7 +57,7 @@ def stage(work, adapter_source, workspace, pins, maiweave=None, post_processing=
         i18n={'default_locale':'zh-CN','supported_locales':['zh-CN']},
         host_application={'min_version':pins['host']['tag'].removeprefix('v'),'max_version':pins['host']['tag'].removeprefix('v')},
         sdk={'min_version':pins['sdk']['tag'].removeprefix('v'),'max_version':pins['sdk']['tag'].removeprefix('v')}, plugin_type='extension',
-        capabilities=['send.text','send.emoji','send.custom','api.call','llm.generate','behavior.check'])), encoding='utf-8')
+        capabilities=['send.text','send.emoji','send.forward','send.custom','api.call','llm.generate','behavior.check'])), encoding='utf-8')
     if not maiweave:
         fixture = work / 'plugins/life-fixture'
         fixture.mkdir()
@@ -88,6 +94,8 @@ def main():
     parser.add_argument('--community',action='store_true',help='Focused unchanged-community plugin acceptance')
     parser.add_argument('--native-chat',action='store_true',help='Official reception and memory continue while outbound sleep control remains active')
     parser.add_argument('--life-provider',action='store_true',help='Generic Life Provider and unavailable-backend acceptance')
+    parser.add_argument('--corpus',type=Path,help='Include Corpus Callosum in the drawing and reply hook scenario')
+    parser.add_argument('--drawpic',type=Path,help='Test routing with MaiWork and an isolated drawing plugin')
     parser.add_argument('--maiwork',type=Path,help='Clean upstream MaiWork checkout for isolated acceptance')
     parser.add_argument('--maiweave',type=Path,help='Clean reviewed upstream MaiWeave source')
     parser.add_argument('--maiweave-smoke',action='store_true',help='Load original MaiWeave without test entry injection')
@@ -99,6 +107,10 @@ def main():
         parser.error('--maiweave-smoke requires --maiweave')
     if bool(args.post_processing) != bool(args.segmentation):
         parser.error('Post-processing acceptance requires both source directories')
+    if args.corpus and not args.drawpic:
+        parser.error('--corpus requires the drawing scenario')
+    if args.drawpic and (not args.maiwork or args.finance):
+        parser.error('--drawpic requires the MaiWork scenario')
     if args.maiwork and not args.maiweave:
         parser.error("--maiwork requires --maiweave")
     pins_path = args.host.resolve().parent / 'baseline.json'
@@ -112,7 +124,7 @@ def main():
     if args.maiweave and any((args.life_provider,args.native_chat,args.community)):
         parser.error('--maiweave selects its own acceptance scenario')
     reviewed = stage(work,args.adapter.resolve(),args.workspace.resolve(),pins,args.maiweave,args.post_processing,
-                     args.segmentation,args.smart_poke,args.maiweave_smoke,args.maiwork,args.finance)
+                     args.segmentation,args.smart_poke,args.maiweave_smoke,args.maiwork,args.finance,args.drawpic,args.corpus)
     safety = work / 'safety'
     safety.mkdir()
     (safety / 'sitecustomize.py').write_text(

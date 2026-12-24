@@ -215,18 +215,66 @@ async def run_cases(values):
         batch = await get_platform_io_manager().send_message(c.raw('ordinary host reply'), RouteKey('qq', '123456789', None))
         assert len(c.writes) == before + int(chat_allowed), (kind, batch)
         before = len(c.writes)
-        assert bool(await c.probe()) == active_allowed, kind
-        assert bool((await c.probe('api'))['success']) == active_allowed, kind
+        delivered = active_allowed or kind in ('work', 'study')
+        assert bool(await c.probe()) == delivered, kind
+        assert bool((await c.probe('api'))['success']) == delivered, kind
         await c.tool('emoji_like', {'stream_id': c.stream, 'target_message_id': '-999', 'emoji': '76'})
-        assert len(c.writes) == before + 2 * int(active_allowed) + int(chat_allowed), (kind, c.writes[before:])
+        assert len(c.writes) == before + 2 * int(delivered) + int(chat_allowed), (kind, c.writes[before:])
         if chat_allowed:
             assert c.writes[-1]['action'] == 'set_msg_emoji_like'
             assert str(c.writes[-1]['params']['message_id']) == '-999'
 
     for kind in ('work', 'study'):
         await check_outbound(kind, True, False)
+        await check_image(False)
+        before = len(c.writes)
+        assert (await publish(kind))['status'] == '发布失败'
+        assert len(c.writes) == before
+    c.cases.append('busy_permits_plugin_text_poke_and_reaction_but_not_life_sharing_or_space')
+    if os.environ.get('MAIWORK_TEST') == '1':
+        from maiwork_native import check_queued_delivery
+        await check_queued_delivery(c)
+    await seed(kind='work')
+    assert (await c.command('/maihush mute 5m'))[0]
+    before = len(c.writes)
+    assert not await c.probe()
+    assert not (await c.probe('api'))['success']
+    assert len(c.writes) == before
+    assert (await c.command('/maihush unmute'))[0]
+    c.cases.append('busy_plugin_delivery_still_checks_hush')
     await check_outbound('travel', True, True)
-    c.cases.append('work_study_allow_interactive_reaction_but_pause_background_actions')
+    async def check_delayed(kind, *, fail=False, muted=False):
+        await seed(kind='work')
+        args = {'stream_id': c.stream, 'fail': fail}
+        event_id = await c.call(WEAVE, 'acceptance_delayed_image', args)
+        call = await c.tool('maiweave_show_life', dict(stream_id=c.stream, action='send',
+                            experience_id=event_id, framing='当时的画面'))
+        assert call.success, call
+        await seed(kind=kind)
+        if muted:
+            assert (await c.command('/maihush mute 5m'))[0]
+        before = len(c.writes)
+        status = await c.call(WEAVE, 'acceptance_delayed_image', {**args, 'release': True})
+        allowed = kind != 'sleep' and not muted
+        assert status == ('sent' if allowed else 'blocked'), (status, kind, list(policy.audit)[-2:])
+        assert len(c.writes) == before + int(allowed), c.writes[before:]
+        if allowed:
+            assert any(x['type'] == ('text' if fail else 'image') for x in c.writes[-1]['params']['message'])
+        if muted:
+            assert (await c.command('/maihush unmute'))[0]
+    await seed(kind='work')
+    before = len(c.writes)
+    forwarded = await c.command('/forward_test')
+    assert forwarded[0] and len(c.writes) == before + 1, (forwarded, c.writes[before:])
+    assert c.writes[-1]['action'] == 'send_group_forward_msg', c.writes[-1]
+    c.cases.append('command_forward_as_busy_conversation')
+    await check_delayed('work')
+    await check_delayed('study', fail=True)
+    await check_image(False)  # same stream, independent API, no inherited result
+    c.cases.append('delayed_life_photo_and_failure_notice_while_busy_no_unrelated_send')
+    await check_delayed('sleep')
+    await check_delayed('work', muted=True)
+    c.cases.append('delayed_photo_respects_sleep_and_mute_after_tool_returns')
     await check_outbound('sleep', False, False)
     await check_outbound('sleep', True, False, nap_quiet=False)
     c.cases.append('nap_setting_allows_only_ordinary_reply_and_quiet_sleep_blocks_both')

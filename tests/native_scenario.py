@@ -45,7 +45,7 @@ async def run(work):
             elif action=='get_supported_actions':
                 data={'actions': ['get_group_info','_get_group_notice','get_emoji_likes','get_msg',
                                   'set_msg_emoji_like','send_poke','send_group_msg','send_msg',
-                                  'send_qzone_msg','set_group_ban','unreviewed_extension']}
+                                  'send_group_forward_msg','send_qzone_msg','set_group_ban','unreviewed_extension']}
             elif action=='_get_group_notice': data=[]
             elif action=='get_group_msg_history' and 'rows' in faults:
                 data={'messages':faults['rows']}
@@ -114,7 +114,7 @@ async def run(work):
         cateye_version = json.loads((work / 'plugins/post_processing/_manifest.json').read_bytes())['version']
         configs['post_processing'] = {'plugin': {'enabled': True, 'config_version': cateye_version},
             'response_splitter': {'enable': '关闭', 'yield_to_other_plugins': True, 'final_newline_action': '保持原样'},
-            'empty_reply_fallback': {'enabled': False}, 'cross_chat_recall': {'enabled': False}}
+            'empty_reply_fallback': {'enabled': 'corpus' in configs}, 'cross_chat_recall': {'enabled': False}}
         configs['segmentation'] = {'plugin': {'enabled': True, 'config_version': '1.2.0'}}
     finance = os.environ.get('MAIBOT_FINANCE_TEST') == '1'
     if finance:

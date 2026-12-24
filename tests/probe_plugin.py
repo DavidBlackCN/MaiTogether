@@ -31,6 +31,12 @@ class Probe(MaiBotPlugin):
             'actor':'10001','origin':{'kind':'command','actor':'10001'}})
         return bool(result.get('success')),json.dumps(result),1
 
+    @Command('forward_test',pattern=r'^/forward_test$',description='Isolated chat result')
+    async def forward_result(self, stream_id='', **kwargs):
+        nodes = [{'nickname':'fixture','segments':[{'type':'text','content':'fixture reply'}]}]
+        result = await self.ctx.send.forward(nodes, stream_id, return_details=True)
+        return bool(result.get('sent')),json.dumps(result),1
+
     @API('probe', public=True, version='1')
     async def probe(self, stream_id='', mode='text', action='send_poke', params=None, **kwargs):
         if mode == 'generate':

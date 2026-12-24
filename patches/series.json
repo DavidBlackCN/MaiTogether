@@ -37,10 +37,12 @@
           "src/plugin_runtime/host/hook_dispatcher.py",
           "src/plugin_runtime/capabilities/data.py",
           "src/llm_models/model_client/base_client.py",
-          "src/llm_models/utils_model.py"
+          "src/llm_models/utils_model.py",
+          "src/maisaka/reasoning_engine.py"
         ],
         "modules": [
-          "src/plugin_runtime/behavior_policy/platform.py"
+          "src/plugin_runtime/behavior_policy/platform.py",
+          "src/plugin_runtime/behavior_policy/tool_routing.py"
         ]
       },
       "adapter": {

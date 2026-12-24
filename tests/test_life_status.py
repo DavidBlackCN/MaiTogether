@@ -103,3 +103,56 @@ async def test_public_api_only_for_maiweave():
         await LifeProvider(protocol='decision_v1').evaluate(manager, REQUEST)
     with pytest.raises(ValueError):
         LifeProvider.from_config({'life_provider': {'plugin_id': 'other'}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('chat,plugin,action,expected', [
+    ('group', 'chartyr.maiwork', 'send_msg', 'allow'),
+    ('private', 'unknown.new-plugin', 'platform.message', 'allow'),
+    ('group', 'unknown.new-plugin', 'send_group_forward_msg', 'allow'),
+    ('private', 'unknown.new-plugin', 'upload_private_file', 'allow'),
+    ('group', 'unknown.new-plugin', 'upload_group_file', 'allow'),
+    ('group', 'unknown.new-plugin', 'set_msg_emoji_like', 'allow'),
+    ('group', 'unknown.new-plugin', 'group_poke', 'allow'),
+    ('private', 'unknown.new-plugin', 'friend_poke', 'allow'),
+    ('group', 'ilworkcn.maiweave', 'send_msg', 'deny'),
+    ('private', 'ilworkcn.maiweave', 'send_private_msg', 'deny'),
+    ('space', 'unknown.new-plugin', 'send_qzone_msg', 'deny'),
+    ('space', 'ilworkcn.maiweave', 'send_qzone_msg', 'deny'),
+    ('group', '', 'send_msg', 'deny'),
+])
+async def test_busy_scope_without_reply_tag(chat, plugin, action, expected):
+    manager, supervisor, entry = backend(verdict(decision='defer', reason='busy'))
+    entry.public = True
+    result = await LifeProvider().evaluate(manager, {
+        **REQUEST, 'route':{**REQUEST['route'], 'chat_type':chat}, 'action':action,
+        'origin':{'kind':'background', 'plugin':plugin}, 'message_id':'result'})
+    assert result['decision'] == expected
+    supervisor.invoke_api.assert_awaited_once_with('ilworkcn.maiweave', 'handler', {'behavior':'proactive'}, timeout_ms=150)
+
+
+@pytest.mark.parametrize('decision,reason', [
+    ('defer','sleeping'), ('defer','farewell'), ('defer','new_reason'), ('unknown','busy'),
+    ('abstain','busy'), ('unknown','not_ready'), ('abstain','disabled'),
+])
+def test_other_stops_apply_to_delivery(decision, reason):
+    res = weave_decision(verdict(decision=decision, reason=reason), 'delivery', 180)
+    assert (res['decision'], res['reason']) == ('deny', reason)
+
+
+def test_busy_cannot_override_invalid_or_expired_state():
+    stale = datetime.now(timezone.utc) - timedelta(seconds=181)
+    busy = verdict(decision='defer', reason='busy')
+    assert weave_decision({**busy, 'queried_at': stale.isoformat()}, 'delivery', 180)['reason'] == 'life_state_stale'
+    for invalid in ({'behavior':'conversation'}, {'version':2}, {'decision':'deny'}, {'queried_at':None}):
+        with pytest.raises(RuntimeError):
+            weave_decision({**busy, **invalid}, 'delivery', 180)
+
+
+@pytest.mark.asyncio
+async def test_private_decision_provider_still_controls_its_own_busy_state():
+    refusal = {'version':1, 'decision':'deny', 'reason':'busy'}
+    manager, _, _ = backend(refusal)
+    provider = LifeProvider(plugin_id='other.life', protocol='decision_v1')
+    request = {**REQUEST, 'origin':{'kind':'background', 'plugin':'chartyr.maiwork'}, 'action':'send_msg'}
+    assert await provider.evaluate(manager, request) == refusal

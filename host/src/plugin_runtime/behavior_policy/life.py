@@ -16,6 +16,35 @@ def is_chat_source(origin, stream):
             (kind == 'background' and origin.get('_reply_stream') == stream))
 
 
+# Host scopes and the corresponding public MaiWeave API arguments.
+# Delivery and initiative consult the same clock but have different scheduling rules.
+WEAVE_BEHAVIOR = {'conversation': 'conversation', 'delivery': 'proactive', 'proactive': 'proactive'}
+
+
+def weave_scope(request):
+    """Choose a life policy independently of the caller's permission to send."""
+    action = request.get('action')
+    if request.get('route', {}).get('chat_type') not in ('group', 'private') or action == 'send_qzone_msg':
+        return 'proactive'
+    origin = request.get('origin', {})
+    stream = request['stream_id']
+    if (request.get('message_id') and action in (
+            'platform.message', 'send_msg', 'send_private_msg', 'send_group_msg',
+            'send_forward_msg', 'send_private_forward_msg', 'send_group_forward_msg')
+            and is_chat_source(origin, stream)):
+        return 'conversation'
+    if (action == 'set_msg_emoji_like' and origin.get('kind') == 'tool'
+            and origin.get('stream_id') == stream and (origin.get('plugin'), origin.get('component')) in {
+                ('github.cateye.set-msg-emoji-like', 'emoji_like'),
+                ('maibot-team.snowluma-adapter', 'react_emoji'),
+            }):
+        return 'conversation'
+    plugin = origin.get('plugin')
+    if isinstance(plugin, str) and plugin.strip() and plugin != WEAVE_PLUGIN:
+        return 'delivery'
+    return 'proactive'
+
+
 @dataclass(frozen=True)
 class LifeProvider:
     plugin_id: str = WEAVE_PLUGIN
@@ -67,20 +96,8 @@ class LifeProvider:
         supervisor = manager._get_supervisor_for_plugin(self.plugin_id)
         if supervisor is None:
             raise RuntimeError('LIFE_PROVIDER_MISSING')
-        chat_reply = (not space and bool(request.get('message_id'))
-                      and request.get('action') in ('platform.message', 'send_msg', 'send_private_msg', 'send_group_msg')
-                      and is_chat_source(request.get('origin', {}), request['stream_id']))
-        # A same-chat reaction requested through a registered tool is interactive.
-        # Independent reactions, including auto-responders, still use proactive.
-        origin = request.get('origin', {})
-        reaction = (not space and request.get('action') == 'set_msg_emoji_like'
-                    and origin.get('kind') == 'tool' and origin.get('stream_id') == request['stream_id']
-                    and (origin.get('plugin'), origin.get('component')) in {
-                        ('github.cateye.set-msg-emoji-like', 'emoji_like'),
-                        ('maibot-team.snowluma-adapter', 'react_emoji'),
-                    })
-        behavior = 'conversation' if chat_reply or reaction else 'proactive'
-        args = {'behavior': behavior} if self.protocol == 'maiweave_behavior_v1' else {}
+        scope = weave_scope(request) if self.protocol == 'maiweave_behavior_v1' else None
+        args = {'behavior': WEAVE_BEHAVIOR[scope]} if scope else {}
         token = provider_request.set(request)
         try:
             entry = self._entry(supervisor, request['stream_id'])
@@ -95,12 +112,13 @@ class LifeProvider:
             result = payload.get('result')
             if self.protocol == 'decision_v1':
                 return validate_result(result)
-            return weave_decision(result, behavior, self.max_age_seconds)
+            return weave_decision(result, scope, self.max_age_seconds)
         finally:
             provider_request.reset(token)
 
 
-def weave_decision(result, behavior, max_age_seconds):
+def weave_decision(result, scope, max_age_seconds):
+    behavior = WEAVE_BEHAVIOR[scope]
     if (not isinstance(result, dict) or type(result.get('version')) is not int
             or result['version'] != 1 or result.get('behavior') != behavior):
         raise RuntimeError('LIFE_PROVIDER_PROTOCOL')
@@ -118,6 +136,10 @@ def weave_decision(result, behavior, max_age_seconds):
         raise RuntimeError('LIFE_PROVIDER_PROTOCOL')
     if decision == 'allow' and reason == 'available':
         return {'version': 1, 'decision': 'allow', 'reason': reason}
+    # Work/study schedules govern MaiWeave initiative, not other plugins' queues.
+    # Keep proactive sleep/farewell semantics and let the next policy (e.g. Hush) run.
+    if scope == 'delivery' and decision == 'defer' and reason == 'busy':
+        return {'version': 1, 'decision': 'allow', 'reason': 'available'}
     if decision in ('defer', 'unknown', 'abstain'):
         return {'version': 1, 'decision': 'deny', 'reason': reason}
     raise RuntimeError('LIFE_PROVIDER_PROTOCOL')

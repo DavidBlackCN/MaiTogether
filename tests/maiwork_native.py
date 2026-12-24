@@ -10,6 +10,10 @@ def configure(work, configs):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
+    if (work/'plugins/drawpic').exists():
+        configs['drawpic'] = {'plugin': {'enabled': True, 'config_version': '2.58.0'}}
+    if (work/'plugins/corpus').exists():
+        configs['corpus'] = {'plugin': {'enabled': True, 'config_version': '1.2.0'}}
     configs['maiwork'] = {
         'plugin': {'enabled': True, 'config_version': '0.5.4'},
         'groups': {'serve': [{'group': 'qq:987654321'}]},
@@ -38,6 +42,9 @@ async def check_commands(values):
             return any(expected in json.dumps(row['params'], ensure_ascii=False) for row in c.writes[before:])
         await c.wait(replied)
     c.cases.append('original_maiwork_group_approver_and_identity_admin_receive_distinct_qq_replies')
+    if (c.work/'plugins/drawpic').exists():
+        from routing_native import check_routing
+        await check_routing(c)
 
 
 async def check_paused_reply(c, message_id):
@@ -56,3 +63,35 @@ async def check_paused_reply(c, message_id):
 
     await c.wait(attempted)
     assert len(c.writes) == before, c.writes[before:]
+
+
+async def check_queued_delivery(c):
+    """Seed an already due retry in the isolated database, with no current command or reply tag."""
+    import asyncio
+    import time
+
+    db = c.work / 'maiwork-data/maiwork.db'
+    key = 'fixture:independent_delivery'
+    body = 'isolated outbox result'
+    start = len(c.writes)
+    now = time.time()
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("""INSERT INTO outbox
+            (key,group_id,kind,payload,status,attempts,not_before,created,updated)
+            VALUES (?, '987654321', 'text', ?, 'pending', 1, ?, ?, ?)""",
+            (key, json.dumps(dict(text=body, push_kind='awaited_delivery')), now-1, now-301, now-301))
+
+    async def attempted():
+        with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True)) as conn:
+            row = conn.execute('SELECT status, attempts, error FROM outbox WHERE key=?', (key,)).fetchone()
+        if row[0] in ('pending', 'sending'):
+            return False
+        assert row[:2] == ('sent', 2), row
+        return True
+
+    # MaiWork polls its persistent queue every 30 seconds. Do not wake it with a command.
+    async with asyncio.timeout(45):
+        while not await attempted():
+            await asyncio.sleep(.2)
+    assert sum(body in json.dumps(row['params']) for row in c.writes[start:]) == 1
+    c.cases.append('maiwork_persisted_retry_without_command_delivered_once_while_studying')

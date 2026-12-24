@@ -189,6 +189,10 @@ class BehaviorPolicy:
                      route_fingerprint=fingerprint(entry['route']), at=time.time(),
                      final_ms=round((time.monotonic()-entry['checking_at'])*1000, 3) if state in ('permitted','denied') and 'checking_at' in entry else None,
                      provider_calls=entry.get('provider_calls', 0))
+        if entry.get('category') == 'social':
+            source = entry.get('origin', {})
+            event.update(action=entry.get('action'), plugin=source.get('plugin'), source=source.get('kind'),
+                         reply_context=bool(source.get('_reply_stream')))
         self.audit.append(event)
         if state in ('denied','unknown','failed'):
             logging.getLogger('behavior_control').info('%s', json.dumps(event, ensure_ascii=False))

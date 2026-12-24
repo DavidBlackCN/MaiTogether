@@ -8,12 +8,14 @@
 
 ## 装了插件却没回应
 
-先看 MaiWeave 当前是否睡眠或忙碌，再查看 `/maihush status`。如果状态正常，搜索 Host 日志中的 `behavior_control`：
+先看 MaiWeave 当前状态和 `/maihush status`，再搜索 Host 日志中的 `behavior_control`。从 0.7.12 起，发送被拦截时可以结合 `plugin`、`action` 和 `source` 确认来源。`source=background` 时，`reply_context=true` 表示这次发送带有已核验的原会话标记。普通直接回复无需这个标记。
+
+图片已生成时，先在对应插件的任务页核对结果。若日志显示 `unknown`，先确认 QQ 是否已经收到，避免重复发送或重新计费。
 
 | 原因 | 先检查什么 |
 | --- | --- |
 | `life:sleeping` | MaiWeave 当前是否处于睡眠静默期 |
-| `life:busy` | MaiWeave 暂停了主动交流。若只有第一段正文发出，检查 Host 是否已更新至 MaiTogether 0.7.9 及以上，重启 Host 和插件进程，再核对[分段补发条件](life-provider.md#发送前如何查询) |
+| `life:busy` | 查看 `plugin` 和 `action`。MaiWeave 主动分享和空间发布会在工作、学习期间暂停。若其他插件向群聊或私聊投递时仍被忙碌拦截，请核对运行中的 Host 是否已更新至 0.7.14、是否使用默认生活接口，再看[发送分类](life-provider.md#发送前如何查询) |
 | `life:not_ready`、`life:disabled` | MaiWeave 的生活功能是否已启用、加载完成 |
 | `LIFE_PROVIDER_PROTOCOL` | MaiWeave 的行为接口版本、返回的行为类型和查询时间是否有效 |
 | `life_state_stale` | 查询时间是否过期，宿主与插件的系统时间是否一致 |
@@ -23,6 +25,12 @@
 | `BEHAVIOR_ACTION_UNCLASSIFIED` | 动作尚未支持；反馈动作名，不要直接关闭检查 |
 
 MaiHush 和 QQ 连接器自己的群范围也会限制发送。群号、机器人账号填错，可能使预期的保护没有作用，或让正常操作被拒绝。
+
+## 画自拍时调用了哪个插件
+
+在日志里搜索「本轮优先工具」和「正文工具调用」。前者表示 Host 的推荐，后者记录模型实际调用。自 0.7.13 起，日常自拍优先走 `maiweave_show_life`。需要麦麦绘图时，可以说“用麦麦绘图画一张自拍”。如果只看到 `tool_search`，还要继续查看后续轮次。
+
+出现「回复器触发了再审」意味着这条文字被驳回，请继续看规划器之后的动作。若同时出现 `trim_sleep_signoff` 缺少 `reply_tool_args`，检查 Host 是否已更新至 0.7.13 或更高版本并重启。
 
 ## 安装时提示版本不符或源码有修改
 

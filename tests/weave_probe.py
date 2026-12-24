@@ -64,6 +64,65 @@ class AcceptanceProbe:
         with self.store.db: self.store.put('profile',{**p,'intimacy':3,'intimacy_mode':'manual'})
         return True
 
+    @API('acceptance_chat_images', public=False, version='1')
+    async def acceptance_chat_images(self, enabled):
+        self.config.diary.chat_images_enabled = enabled
+        self.config.diary.image_service_enabled = enabled
+        return True
+
+    @API('acceptance_selfie_details', public=False, version='1')
+    async def acceptance_selfie_details(self):
+        return [event['details'] for event in self.store.all('experience')
+                if '应邀准备自拍' in event['summary']]
+
+    @API('acceptance_delayed_image', public=False, version='1')
+    async def acceptance_delayed_image(self, stream_id, release=False, fail=False):
+        """Pause only generation. Run upstream show_life, job, delivery and failure notice."""
+        from contextlib import ExitStack
+        from unittest.mock import AsyncMock, patch
+        from .integrations import life_images as module
+        life = self.life_images
+        if release:
+            self._image_gate.set()
+            try:
+                await asyncio.wait_for(self._image_finished.wait(), 5)
+                return self._image_status
+            finally:
+                self._image_fixture.close()
+        self._image_gate = asyncio.Event()
+        self._image_finished = asyncio.Event()
+        self._image_status = 'pending'
+        event = life.selfie_subject(stream_id, self.now())
+        life.group_photo_requests.pop(stream_id, None)
+        stack = self._image_fixture = ExitStack()
+        send = module.send_details
+
+        async def observe(*args, **kwargs):
+            result = await send(*args, **kwargs)
+            self._image_status = 'sent' if result.get('sent') else 'blocked'
+            if self._image_status == 'sent' or not kwargs.get('image'):
+                self._image_finished.set()
+            return result
+
+        async def illustrate(*args):
+            await self._image_gate.wait()
+            if fail:
+                raise ValueError("fixture generation failure")
+            return {"image_prompt": "isolated fixture"}
+        async def quiet(*args):
+            await asyncio.Event().wait()
+
+        stack.enter_context(patch.object(life, 'short_wait', .03))
+        stack.enter_context(patch.object(life, 'acknowledge', quiet))
+        stack.enter_context(patch.object(life.images, 'illustrate', illustrate))
+        stack.enter_context(patch.object(life.images, 'original_base64', return_value=
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'))
+        stack.enter_context(patch.object(module, 'send_details', observe))
+        stack.enter_context(patch.object(module, 'failure_reply', AsyncMock(return_value="fixture failure notice")))
+        stack.enter_context(patch.object(self.config.diary, 'chat_images_enabled', True))
+        stack.enter_context(patch.object(self.config.diary, 'image_service_enabled', True))
+        return event['id']
+
     @API('acceptance_delivery', public=False, version='1')
     async def acceptance_delivery(self, mode='space', stream_id='', suffix='one'):
         try:

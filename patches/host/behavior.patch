@@ -70,6 +70,120 @@
          logger.error(f"所有 {max_attempts} 个模型均尝试失败。")
          if last_exception:
              await asyncio.to_thread(mark_request_final_failure, last_exception)
+--- a/src/maisaka/reasoning_engine.py
++++ b/src/maisaka/reasoning_engine.py
+@@ -14,6 +14,7 @@
+ import uuid
+ 
+ from src.A_memorix.core.retrieval.dual_path import summarize_retrieval_logs
++from src.plugin_runtime.behavior_policy.tool_routing import exclude_tool, selfie_request, tool_key, turn_tools
+ from src.chat.heart_flow.heartFC_utils import CycleDetail
+ from src.chat.message_receive.message import SessionMessage
+ from src.common.data_models.message_component_data_model import (
+@@ -205,6 +206,7 @@
+     planner_ended_at: Optional[float] = None
+     current_stage_started_at: float = 0.0
+     action_tool_count: int = 0
++    dedicated_tools: tuple[tuple[str, str], ...] = ()
+     response: Optional[ChatResponse] = None
+     reply_target_message: Optional[SessionMessage] = None
+     planner_extra_lines: list[str] = field(default_factory=list)
+@@ -316,6 +318,7 @@
+     async def _build_action_tool_definitions(
+         self,
+         selected_history: Optional[list[LLMContextMessage]] = None,
++        preferred_tools: tuple[tuple[str, str], ...] = (),
+     ) -> tuple[list[ToolDefinitionInput], str]:
+         """构造 Action Loop 阶段可见的工具定义与 deferred tools 提示。"""
+ 
+@@ -330,6 +333,12 @@
+         deferred_tool_specs: list[ToolSpec] = []
+         passive_replyer = self.passive_replyer_enabled
+         for tool_spec in tool_specs:
++            source = tool_key(tool_spec)
++            if exclude_tool(source, preferred_tools):
++                continue
++            if source in preferred_tools and tool_spec.enabled and tool_spec.metadata.get("visibility") != "hidden":
++                visible_builtin_tool_specs.append(tool_spec)
++                continue
+             if tool_spec.provider_name == "maisaka_builtin":
+                 if not is_builtin_tool_in_action_stage(tool_spec, passive_replyer=passive_replyer):
+                     continue
+@@ -836,7 +845,9 @@
+             self._runtime._update_stage_status("组织上下文", "正在准备：可用工具", round_text=round_text)
+             started = time.perf_counter()
+             try:
+-                return await self._build_action_tool_definitions(selected_history=selected_history)
++                return await self._build_action_tool_definitions(
++                    selected_history=selected_history, preferred_tools=state.dedicated_tools
++                )
+             finally:
+                 context_timings["可用工具"] = time.perf_counter() - started
+ 
+@@ -1278,6 +1289,7 @@
+ 
+                 cached_messages = turn_start_context.cached_messages
+                 trigger_message = turn_start_context.trigger_message
++                routing_messages = (cached_messages or [trigger_message])[-5:]
+ 
+                 if turn_start_context.silent_reply_frequency:
+                     await self._handle_silent_turn(
+@@ -1305,6 +1317,7 @@
+                         if pending_round_messages:
+                             cached_messages = pending_round_messages
+                             trigger_message = pending_round_messages[-1]
++                            routing_messages = (routing_messages + pending_round_messages)[-5:]
+                         if (
+                             round_index == self._runtime._max_internal_rounds - 1
+                             and self._turn_tool_call_counts
+@@ -1319,13 +1332,18 @@
+                             await self._post_process_chat_history_after_cycle(cycle_detail, consume_references=False)
+ 
+                             self._runtime._start_planner_continuation()
+-                            await self._run_planner_request(
+-                                trigger_message=trigger_message,
+-                                source_messages=cached_messages or [trigger_message],
+-                                round_index=round_index,
+-                                round_text=round_text,
+-                                state=state,
+-                            )
++                            recent = routing_messages if self._runtime.chat_stream.is_group_session else [trigger_message]
++                            state.dedicated_tools, request_text = turn_tools(recent)
++                            if state.dedicated_tools:
++                                logger.info(f"{self._runtime.log_prefix} 本轮优先工具={state.dedicated_tools[0][1]}")
++                            with selfie_request(state.dedicated_tools, request_text):
++                                await self._run_planner_request(
++                                    trigger_message=trigger_message,
++                                    source_messages=cached_messages or [trigger_message],
++                                    round_index=round_index,
++                                    round_text=round_text,
++                                    state=state,
++                                )
+                             cycle_detail.time_records["planner"] = state.planner_duration_ms / 1000
+                             # logger.info(
+                             #     f"{self._runtime.log_prefix} 规划器执行完成: "
+@@ -1362,6 +1380,7 @@
+ 
+                             cached_messages = interrupt_result.retry_messages
+                             trigger_message = interrupt_result.retry_messages[-1]
++                            routing_messages = (routing_messages + interrupt_result.retry_messages)[-5:]
+                             continue
+                         except asyncio.CancelledError:
+                             state.cycle_end = CycleEnd("cancelled", "思考任务已取消，本轮结束。")
+@@ -2502,6 +2521,13 @@
+                 result = ToolExecutionResult(
+                     tool_name=invocation.tool_name, success=False,
+                     error_message=f"未执行：前面的 reply 已选择 after_reply={reply_pause}。",
++                )
++            elif (state.dedicated_tools and invocation.tool_name in tool_spec_map
++                  and exclude_tool(tool_key(tool_spec_map[invocation.tool_name]), state.dedicated_tools)):
++                is_unexpanded_tool = False  # Don't suggest rediscovering the excluded handoff.
++                result = ToolExecutionResult(
++                    tool_name=invocation.tool_name, success=False,
++                    error_message="本轮应由专用工具处理，未创建后台任务或生成其他图片。请使用本轮可用的专用工具或说明限制。",
+                 )
+             elif self.passive_replyer_enabled and invocation.tool_name == "reply":
+                 result = ToolExecutionResult(
 --- a/src/platform_io/manager.py
 +++ b/src/platform_io/manager.py
 @@ -765,7 +765,8 @@
@@ -110,11 +224,17 @@
  
 --- a/src/plugin_runtime/component_query.py
 +++ b/src/plugin_runtime/component_query.py
-@@ -209,9 +209,18 @@
+@@ -209,9 +209,24 @@
  
          parameters_schema = ComponentQueryService._build_tool_parameters_schema(entry)
          visibility = ComponentQueryService._get_tool_visibility(entry)
 +        description = entry.description
++        if (entry.plugin_id, entry.name) == ("chartyr.maiwork", "maiwork_handoff"):
++            description = (
++                "仅在群友明确委托后台工作时使用，例如深度调研、整理报告、开发代码、持续跟踪、定时提醒。"
++                "即时绘图、自拍、改图、贴表情、穿搭、自身信息、日程查询、费用查询和简单搜索请使用对应专用工具。"
++                "缺少专用工具时说明限制，不要自行建单。成功交接后由 MaiWork 回复，本轮调用 stop。"
++            )
 +        if (entry.plugin_id, entry.name) == ("github.cateye.set-msg-emoji-like", "emoji_like"):
 +            if visibility == "deferred":
 +                visibility = "visible"
@@ -130,7 +250,7 @@
              parameters_schema=parameters_schema,
              provider_name=entry.plugin_id,
              provider_type="plugin",
-@@ -357,6 +366,8 @@
+@@ -357,6 +372,8 @@
              try:
                  response = await supervisor.invoke_plugin(
                      method="plugin.invoke_command",
@@ -139,7 +259,7 @@
                      plugin_id=plugin_id,
                      component_name=component_name,
                      args=invoke_args,
-@@ -776,6 +787,7 @@
+@@ -776,6 +793,7 @@
          try:
              response = await supervisor.invoke_plugin(
                  method=tool_entry.invoke_method,
@@ -149,7 +269,40 @@
                  args=invoke_payload,
 --- a/src/plugin_runtime/host/hook_dispatcher.py
 +++ b/src/plugin_runtime/host/hook_dispatcher.py
-@@ -526,6 +526,8 @@
+@@ -326,6 +326,14 @@
+                 dispatch_result=dispatch_result,
+             )
+ 
++            # A veto already asked Planner to reconsider. Do not feed the sentinel to
++            # formatting hooks or treat this intentional silence as an empty model reply.
++            if (normalized_hook_name == "maisaka.replyer.after_response"
++                    and target.entry.plugin_id == "com.0-hz.maibot-corpus-callosum"
++                    and target.entry.name == "intercept_veto" and execution_result.success
++                    and execution_result.modified_kwargs == {"response": ""}
++                    and dispatch_result.kwargs == {"response": ""}):
++                break
+             current_kwargs = dict(dispatch_result.kwargs)
+             if dispatch_result.aborted:
+                 break
+@@ -511,6 +519,17 @@
+ 
+         timeout_ms = self._resolve_timeout_ms(hook_spec, target)
+         request_args: Dict[str, Any] = {"hook_name": hook_name, **dict(kwargs)}
++        original_selfie = None
++        if (hook_name == "maisaka.planner.before_request" and target.entry.plugin_id == "ilworkcn.maiweave"
++                and target.entry.name == "planner_context"):
++            from src.plugin_runtime.behavior_policy.tool_routing import weave_selfie_items
++
++            original_selfie = weave_selfie_items(request_args)
++        if (hook_name == "chat.receive.after_process" and target.entry.plugin_id == "chartyr.maiwork"
++                and target.entry.name == "maiwork_intake" and "message" in request_args):
++            from src.plugin_runtime.behavior_policy.tool_routing import intake_message
++
++            request_args["message"] = intake_message(request_args["message"])
+         if is_shutdown_requested():
+             return HookHandlerExecutionResult(
+                 handler_name=target.entry.full_name,
+@@ -526,6 +545,8 @@
              return HookHandlerExecutionResult(
                  handler_name=target.entry.full_name,
                  plugin_id=target.entry.plugin_id,
@@ -158,3 +311,22 @@
              )
  
          try:
+@@ -582,12 +603,17 @@
+                     custom_result=response_payload,
+                 )
+ 
++            modified = self._extract_modified_kwargs(response_payload.get("modified_kwargs"))
++            if original_selfie:
++                from src.plugin_runtime.behavior_policy.tool_routing import restore_selfie_items
++
++                restore_selfie_items(modified, original_selfie)
+             return HookHandlerExecutionResult(
+                 handler_name=target.entry.full_name,
+                 plugin_id=target.entry.plugin_id,
+                 success=bool(response_payload.get("success", True)),
+                 action=self._normalize_action(response_payload.get("action", "continue")),
+-                modified_kwargs=self._extract_modified_kwargs(response_payload.get("modified_kwargs")),
++                modified_kwargs=modified,
+                 custom_result=response_payload.get("custom_result"),
+                 error_message=str(response_payload.get("error_message", "") or ""),
+             )
