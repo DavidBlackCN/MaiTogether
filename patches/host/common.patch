@@ -39,7 +39,7 @@
          except RPCError as e:
 --- a/src/plugin_runtime/host/supervisor.py
 +++ b/src/plugin_runtime/host/supervisor.py
-@@ -699,6 +699,7 @@
+@@ -754,6 +754,7 @@
          component_name: str,
          args: Optional[Dict[str, Any]] = None,
          timeout_ms: int = 30000,
@@ -47,7 +47,7 @@
      ) -> Envelope:
          """调用 Runner 内的插件组件。
  
-@@ -713,12 +714,14 @@
+@@ -768,12 +769,14 @@
              Envelope: RPC 响应信封。
          """
          self._ensure_accepting_runner_rpc()
@@ -78,7 +78,7 @@
  from src.plugin_runtime.config_widgets import ConfigWidgetProvider, invoke_widget_action, read_widget_snapshot
  from src.plugin_runtime.desktop_pet_buttons import (
      DesktopPetButtonProvider,
-@@ -488,7 +489,7 @@
+@@ -503,7 +504,7 @@
              if str(plugin_id or "").strip() and str(reason or "").strip()
          }
  
@@ -87,7 +87,7 @@
          self._loader: PluginLoader = PluginLoader(
              host_version=os.getenv(ENV_HOST_VERSION, ""),
              plugin_type_filter=plugin_type_filter,
-@@ -941,10 +942,11 @@
+@@ -963,10 +964,11 @@
                  if request_timeout_ms <= 0:
                      raise ValueError(f"RPC timeout_ms 必须大于 0: {timeout_ms}")
  
@@ -100,7 +100,7 @@
                  timeout_ms=request_timeout_ms,
              )
              if resp.error:
-@@ -960,6 +962,8 @@
+@@ -982,6 +984,8 @@
              rpc_call=_rpc_call,
              plugin_paths=plugin_paths,
          )

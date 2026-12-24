@@ -11,6 +11,44 @@ COORD='davidblackcn.maibot-maicoordinate-plugin'
 WEAVE='ilworkcn.maiweave'
 
 
+async def check_host(c):
+    from src.llm_models.model_client.base_client import ClientRegistry
+    from src.plugin_runtime.capabilities.data import RuntimeDataCapabilityMixin
+    from src.plugin_runtime.transport.base import MAX_FRAME_SIZE
+    registry = ClientRegistry()
+    client = SimpleNamespace(aclose=AsyncMock())
+    registry._store_cached_client("fixture", client)
+    registry.retain_client(client)
+    registry.retain_client(client)
+    registry.clear_client_instance_cache()
+    assert registry._lookup_cached_client("fixture") is None
+    await asyncio.sleep(0)
+    registry.release_client(client)
+    registry.clear_client_instance_cache()
+    await asyncio.sleep(0)
+    client.aclose.assert_not_called()
+    registry.release_client(client)
+    await asyncio.sleep(0)
+    client.aclose.assert_awaited_once()
+    c.cases.append('hot_reload_closes_client_only_after_last_request')
+
+    cap = RuntimeDataCapabilityMixin()
+    manager = SimpleNamespace(emojis=list(range(60)))
+    item = dict(base64="A" * 720_000, description="描述", emotion="开心")
+    with patch("src.emoji_system.emoji_manager.emoji_manager", manager), patch.object(
+            cap, "_serialize_emoji_payload", return_value=item) as serialize:
+        async def sample(count):
+            result = await cap._cap_emoji_get_random("fixture", "emoji.get_random", {"count": count})
+            assert result["success"], result.get("error")
+            return result["emojis"]
+        assert len(await sample(2)) == 2
+        batch = await sample(60)
+        assert 0 < len(batch) < 60 and len(batch)*720_000 < MAX_FRAME_SIZE
+        serialize.side_effect = [dict(item,base64="A"*MAX_FRAME_SIZE), item]
+        assert await sample(2) == [item]
+    c.cases.append('emoji_sample_bounded_skips_oversized_entry')
+
+
 async def run_cases(values):
     c=SimpleNamespace(**values)
     from src.plugin_runtime.behavior_policy.runtime import get_policy
@@ -19,6 +57,7 @@ async def run_cases(values):
     from src.plugin_runtime.hook_payloads import serialize_session_message
     policy=get_policy()
     if os.environ.get('POST_PROCESSING_TEST') == '1':
+        await check_host(c)
         for plugin in ('github.cateye.better-post-processing', 'saberlights.smart-segmentation-plugin'):
             assert plugin in c.supervisor._registered_plugins
             inspected = await c.supervisor.inspect_plugin_config(plugin)
@@ -35,6 +74,24 @@ async def run_cases(values):
     if os.environ.get('POST_PROCESSING_TEST') == '1':
         from src.plugin_runtime.integration import get_plugin_runtime_manager
         import json
+        from src.plugin_runtime.component_query import component_query_service
+        from src.core.tooling import ToolAvailabilityContext
+        specs = component_query_service.get_llm_available_tool_specs(ToolAvailabilityContext(
+            platform='qq', is_group_chat=True, stream_id=c.stream, session_id=c.stream,
+            group_id='987654321', user_id='10001'))
+        assert specs['emoji_like'].metadata['visibility'] == 'visible', specs['emoji_like']
+        assert 'react_emoji' not in specs
+        async def discovered():
+            return bool(c.supervisor.api_registry.get_apis(
+                plugin_id=ADAPTER, name='adapter.onebot.raw.get_group_info', version='1',
+                enabled_only=True, session_id=c.stream))
+        await c.wait(discovered)
+        assert 'get_supported_actions' in c.all_calls
+        assert (await c.probe('api', '_get_group_notice', {'group_id': 987654321}))['success']
+        assert '_get_group_notice' in c.all_calls
+        assert not (await c.probe('api', 'unreviewed_extension'))['success']
+        assert 'unreviewed_extension' not in c.all_calls
+        c.cases.append('auto_discovery_preserves_notice_read_and_rejects_unreviewed_extension')
         segments = ['早上好呀', '今天读了几页书，', '准备休息一下再继续。']
         response = ''.join(segments)
         model_calls = []
@@ -84,8 +141,9 @@ async def run_cases(values):
         n=len(c.writes)
         await c.tool('emoji_like',{'stream_id':c.stream,'target_message_id':'-999','emoji':'76'})
         assert len(c.writes)==n+1
-        await c.tool('react_emoji',{'message_id':'-999','emoji_id':128512})
-        assert len(c.writes)==n+2
+        if os.environ.get('POST_PROCESSING_TEST') != '1':
+            await c.tool('react_emoji',{'message_id':'-999','emoji_id':128512})
+            assert len(c.writes)==n+2
     c.cases.append('public_behavior_api_controls_actual_tools')
     assert (await c.call(WEAVE, 'acceptance_delivery', {'mode': 'message', 'stream_id': c.stream}))['sent'] is True
     async def check_image(allowed):
@@ -160,12 +218,15 @@ async def run_cases(values):
         assert bool(await c.probe()) == active_allowed, kind
         assert bool((await c.probe('api'))['success']) == active_allowed, kind
         await c.tool('emoji_like', {'stream_id': c.stream, 'target_message_id': '-999', 'emoji': '76'})
-        assert len(c.writes) == before + 3 * int(active_allowed), kind
+        assert len(c.writes) == before + 2 * int(active_allowed) + int(chat_allowed), (kind, c.writes[before:])
+        if chat_allowed:
+            assert c.writes[-1]['action'] == 'set_msg_emoji_like'
+            assert str(c.writes[-1]['params']['message_id']) == '-999'
 
     for kind in ('work', 'study'):
         await check_outbound(kind, True, False)
     await check_outbound('travel', True, True)
-    c.cases.append('work_study_and_travel_follow_upstream_for_chat_and_plugin_sends')
+    c.cases.append('work_study_allow_interactive_reaction_but_pause_background_actions')
     await check_outbound('sleep', False, False)
     await check_outbound('sleep', True, False, nap_quiet=False)
     c.cases.append('nap_setting_allows_only_ordinary_reply_and_quiet_sleep_blocks_both')

@@ -70,7 +70,16 @@ class LifeProvider:
         chat_reply = (not space and bool(request.get('message_id'))
                       and request.get('action') in ('platform.message', 'send_msg', 'send_private_msg', 'send_group_msg')
                       and is_chat_source(request.get('origin', {}), request['stream_id']))
-        behavior = 'conversation' if chat_reply else 'proactive'
+        # A same-chat reaction requested through a registered tool is interactive.
+        # Independent reactions, including auto-responders, still use proactive.
+        origin = request.get('origin', {})
+        reaction = (not space and request.get('action') == 'set_msg_emoji_like'
+                    and origin.get('kind') == 'tool' and origin.get('stream_id') == request['stream_id']
+                    and (origin.get('plugin'), origin.get('component')) in {
+                        ('github.cateye.set-msg-emoji-like', 'emoji_like'),
+                        ('maibot-team.snowluma-adapter', 'react_emoji'),
+                    })
+        behavior = 'conversation' if chat_reply or reaction else 'proactive'
         args = {'behavior': behavior} if self.protocol == 'maiweave_behavior_v1' else {}
         token = provider_request.set(request)
         try:

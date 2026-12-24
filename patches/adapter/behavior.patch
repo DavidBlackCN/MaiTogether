@@ -12,7 +12,7 @@
      "default_locale": "zh-CN",
 --- a/plugin.py
 +++ b/plugin.py
-@@ -1028,23 +1028,34 @@
+@@ -1081,23 +1081,34 @@
          except Exception as exc:
              return {"success": False, "error": str(exc)}
  
@@ -50,7 +50,7 @@
                  }
              responses.append(response)
  
-@@ -1126,6 +1137,9 @@
+@@ -1179,6 +1190,9 @@
                  profile_state=profile_state,
                  load_settings=self._load_settings,
              )
@@ -81,7 +81,7 @@
          except Exception as exc:
 --- a/services/action_service.py
 +++ b/services/action_service.py
-@@ -66,12 +66,28 @@
+@@ -137,13 +137,36 @@
          except asyncio.CancelledError:
              raise
          except Exception as exc:
@@ -92,27 +92,49 @@
  
 +        from .behavior_policy import BehaviorDenied
 +        ticket = response.pop("_behavior_ticket", None)
-+        gate = self._transport.behavior_gate if ticket else None
-         if str(response.get("status") or "").lower() != "ok" or response.get("retcode", 0) != 0:
--            error_message = str(response.get("wording") or response.get("message") or "unknown")
--            raise RuntimeError(f"对端动作返回失败: action={action_name} message={error_message}")
--        await self._confirm_group_delivery(action_name, normalized_params, response)
-+            if ticket:
-+                await gate.result(ticket, "failed")
-+            raise BehaviorDenied(f"对端动作返回失败: action={action_name}", "failed")
++        if not ticket:
++            return await self._verify_response(action_name, params, response, attempt)
++        gate = self._transport.behavior_gate
 +        try:
-+            await self._confirm_group_delivery(action_name, normalized_params, response)
++            verified = await self._verify_response(action_name, params, response, attempt)
 +        except BaseException as exc:
-+            if ticket:
-+                await gate.result(ticket, "unknown")
-+            if isinstance(exc, asyncio.CancelledError):
++            state = exc.state if isinstance(exc, BehaviorDenied) else "unknown"
++            await gate.result(ticket, state)
++            if isinstance(exc, (asyncio.CancelledError, BehaviorDenied)):
 +                raise
-+            raise BehaviorDenied(f"群消息投递未确认: action={action_name}", "unknown") from exc
-+        if ticket:
-+            await gate.result(ticket, "confirmed")
-         return response
- 
-     async def _confirm_group_delivery(
++            raise BehaviorDenied(str(exc), state) from exc
++        await gate.result(ticket, "confirmed")
++        return verified
++
++    async def _verify_response(self, action_name, params, response, attempt):
++        from .behavior_policy import BehaviorDenied
+         if str(response.get("status") or "").lower() != "ok" or response.get("retcode", 0) != 0:
+             error_message = str(response.get("wording") or response.get("message") or "unknown")
+             failure = f"对端动作返回失败: action={action_name} message={error_message}"
+-            if attempt is None or not error_message.startswith("send group message rejected: result=241 err="):
+-                raise RuntimeError(failure)
++            if not error_message.startswith("send group message rejected: result=241 err="):
++                raise BehaviorDenied(failure, "failed")
++            if attempt is None:
++                raise BehaviorDenied(failure, "unknown")
+             try:
+                 async with asyncio.timeout(12):
+                     receipt = await self._receipts.find(attempt)
+@@ -271,11 +294,11 @@
+             async with ClientSession(timeout=timeout) as session:
+                 async with session.get(url) as response:
+                     if response.status != 200:
+-                        self._logger.warning(f"远程资源下载失败: status={response.status} url={url}")
++                        self._logger.warning(f"远程资源下载失败: status={response.status}")
+                         return None
+                     return await response.read()
+         except asyncio.CancelledError:
+             raise
+         except Exception as exc:
+-            self._logger.warning(f"远程资源下载失败: {exc}")
+-            return None
++            self._logger.warning(f"远程资源下载失败: {type(exc).__name__}")
++            return None
 --- a/transport.py
 +++ b/transport.py
 @@ -65,6 +65,8 @@
@@ -124,7 +146,7 @@
          self._ws: Optional[AiohttpClientWebSocketResponse] = None
          self._stop_requested: bool = False
          self._connection_active: bool = False
-@@ -181,11 +183,37 @@
+@@ -181,11 +183,36 @@
          response_future: asyncio.Future[Dict[str, Any]] = loop.create_future()
          self._pending_actions[echo_id] = response_future
  
@@ -148,8 +170,7 @@
 -            return await asyncio.wait_for(response_future, timeout=server_config.action_timeout_sec)
 +            await gate.result(ticket, "submitted")
 +            response = await asyncio.wait_for(response_future, timeout=server_config.action_timeout_sec)
-+            if response.get("status") != "ok":
-+                await gate.result(ticket, "failed")
++            # SnowLuma result=241 is provisional until QQActionService verifies the receipt.
 +            if ticket.get("reference"):
 +                response["_behavior_ticket"] = ticket
 +            return response
@@ -163,7 +184,7 @@
          finally:
              self._pending_actions.pop(echo_id, None)
  
-@@ -207,6 +235,7 @@
+@@ -207,6 +234,7 @@
              try:
                  async with ClientSession(headers=self._build_headers(server_config), timeout=timeout) as session:
                      async with session.ws_connect(ws_url, heartbeat=server_config.heartbeat_interval or None) as ws:

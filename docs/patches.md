@@ -1,6 +1,6 @@
 # 补丁范围
 
-MaiTogether 修改 **7 个 Host 官方文件、5 个 QQ 连接器官方文件**。调用来源、生活状态和权限判断由 MaiTogether 自己的模块处理。
+MaiTogether 修改 **10 个 Host 官方文件、5 个 QQ 连接器官方文件**。调用来源、生活状态和权限判断由 MaiTogether 自己的模块处理。
 
 ## Host
 
@@ -12,7 +12,10 @@ MaiTogether 修改 **7 个 Host 官方文件、5 个 QQ 连接器官方文件**�
 | `plugin_runtime/host/capability_service.py` | 校验调用来源，附带发送结果 |
 | `plugin_runtime/host/supervisor.py` | 记录一次真实调用的起止 |
 | `plugin_runtime/runner/runner_main.py` | 注册请求时接入 Host 的调用信息，插件调用能力时回传本次引用 |
-| `plugin_runtime/component_query.py` | 从命令和工具入口记录发送者、目标会话 |
+| `plugin_runtime/component_query.py` | 从命令和工具入口记录发送者、目标会话，让已启用的 Cateye 表情回应工具直接出现在工具列表 |
+| `plugin_runtime/capabilities/data.py` | 按传输大小限制随机表情包的单批返回量 |
+| `llm_models/model_client/base_client.py` | 配置重载后，等使用旧客户端的请求结束再关闭连接 |
+| `llm_models/utils_model.py` | 在模型请求和重试期间记录客户端的使用情况，退出时释放 |
 | `platform_io/manager.py` | 检查标准消息发送 |
 | `plugin_runtime/host/hook_dispatcher.py` | Hook 熔断时报告失败，不能当作检查成功 |
 

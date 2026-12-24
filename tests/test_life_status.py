@@ -13,6 +13,24 @@ def verdict(**changes):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('plugin,component,kind,same_chat,expected', [
+    ('github.cateye.set-msg-emoji-like', 'emoji_like', 'tool', True, 'conversation'),
+    ('maibot-team.snowluma-adapter', 'react_emoji', 'tool', True, 'conversation'),
+    ('github.cateye.set-msg-emoji-like', 'emoji_like', 'tool', False, 'proactive'),
+    ('github.cateye.set-msg-emoji-like', 'emoji_like', 'event', True, 'proactive'),
+    ('github.cateye.set-msg-emoji-like', 'other', 'tool', True, 'proactive'),
+    ('other', 'emoji_like', 'tool', True, 'proactive'),
+])
+async def test_reaction_scope(plugin, component, kind, same_chat, expected):
+    manager, supervisor, entry = backend(verdict(behavior=expected))
+    entry.public = True
+    origin = dict(kind=kind, plugin=plugin, component=component,
+                  stream_id=REQUEST['stream_id'] if same_chat else 'elsewhere')
+    await LifeProvider().evaluate(manager, {**REQUEST, 'origin': origin, 'action': 'set_msg_emoji_like'})
+    assert supervisor.invoke_api.await_args.args[2] == {'behavior': expected}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('kind', ['tool', 'command'])
 @pytest.mark.parametrize('same_chat', [True, False])
 async def test_interactive_response_only_in_original_chat(kind, same_chat):

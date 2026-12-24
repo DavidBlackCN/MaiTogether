@@ -1,5 +1,5 @@
 {
-  "adaptation_version": "0.7.9",
+  "adaptation_version": "0.7.10",
   "contract_version": 1,
   "host": {
     "commit": "efa9bdfd15db291ffd4d1b861fa9b8bcd3f65b9c",
@@ -12,8 +12,8 @@
     "repository": "https://github.com/Mai-with-u/maibot-plugin-sdk"
   },
   "adapter": {
-    "commit": "bc3e98d1bae330d8e6ef633ad4bf14b3d727b883",
-    "tag": "v1.3.3",
+    "commit": "5771ef1a0351288e8e3155bb1e4790a5e6261e42",
+    "tag": "v1.3.5",
     "repository": "https://github.com/Mai-with-u/MaiBot-SnowLuma-Adapter"
   }
 }

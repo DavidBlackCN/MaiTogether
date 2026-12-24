@@ -8,7 +8,8 @@ MaiWeave 决定当前生活状态下能否聊天、能否主动交流。MaiToget
 | --- | --- |
 | Host 普通消息、命令和工具向原会话发出的聊天回复 | `conversation` |
 | 智能分段的后续正文、Cateye 的回复分段与随回复补发的表情包 | `conversation` |
-| 独立后台推送、跨会话发送、戳一戳、给消息贴表情、空间发布等 | `proactive` |
+| 当前会话通过 Cateye `emoji_like` 或 SnowLuma `react_emoji` 工具贴出的 QQ 表情 | `conversation` |
+| 独立后台推送、跨会话发送、戳一戳、自动贴表情、空间发布等 | `proactive` |
 
 聊天回复必须经过 Host 消息发送流程并带有消息编号。工作或学习期间，MaiTogether 按普通对话向 MaiWeave 查询每段回复，是否开口由聊天流程和 MaiWeave 决定。
 

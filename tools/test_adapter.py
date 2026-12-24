@@ -17,6 +17,14 @@ setattr(sys.modules['plugins'], name.split('.')[1], package)
 class StandaloneHandshake:
     @pytest.fixture(autouse=True)
     def bind_gate(self, request, monkeypatch):
+        if request.node.name == 'test_discovered_action_apis_follow_websocket_reconnect':
+            # The standalone upstream fixture invents these two reads. Supply its
+            # missing Host fixture only for them. Native tests reject unknown actions.
+            module = import_module(name + '.services.behavior_policy')
+            original = module.category
+            monkeypatch.setattr(module, 'category', lambda action: (
+                'read' if action in ('get_custom_data', '.ocr_image') else original(action)))
+            return
         if request.node.name != 'test_real_websocket_handshake_receive_send_and_disconnect':
             return
         # This upstream protocol test builds a transport without a plugin or Host.

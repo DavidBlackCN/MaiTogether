@@ -1,6 +1,78 @@
+--- a/src/llm_models/model_client/base_client.py
++++ b/src/llm_models/model_client/base_client.py
+@@ -558,6 +558,8 @@
+         self._owner_client_types: Dict[str, Set[str]] = {}
+         """插件 ID -> 该插件拥有的 client_type 集合。"""
+         self._cache_generation = 0
++        self._in_use: Dict[int, int] = {}
++        self._retiring: Dict[int, BaseClient] = {}
+         self._client_initializations: Dict[
+             Tuple[asyncio.AbstractEventLoop, str, int, int], asyncio.Task[BaseClient]
+         ] = {}
+@@ -796,7 +798,26 @@
+         closed = loop.is_closed()
+         if not running or closed:
+             return
+-        loop.call_soon_threadsafe(loop.create_task, client.aclose())
++        # 与请求计数在客户端所属的事件循环内串行处理，重载不打断在途重试。
++        def retire() -> None:
++            if self._in_use.get(id(client)):
++                self._retiring[id(client)] = client
++            else:
++                loop.create_task(client.aclose())
++
++        loop.call_soon_threadsafe(retire)
++
++    def retain_client(self, client: BaseClient) -> None:
++        key = id(client)
++        self._in_use[key] = self._in_use.get(key, 0) + 1
++
++    def release_client(self, client: BaseClient) -> None:
++        key = id(client)
++        self._in_use[key] -= 1
++        if not self._in_use[key]:
++            del self._in_use[key]
++            if self._retiring.pop(key, None) is not None:
++                asyncio.create_task(client.aclose())
+ 
+     def _take_cached_clients(
+         self,
+--- a/src/llm_models/utils_model.py
++++ b/src/llm_models/utils_model.py
+@@ -572,7 +572,11 @@
+         api_provider = TempMethodsLLMUtils.get_provider_by_name(model_info.api_provider)
+         client = await client_registry.get_client_class_instance_async(api_provider)
+         started = time.time()
+-        response = await self._attempt_request_on_model_with_timeout(api_provider, client, request, model_info.name)
++        client_registry.retain_client(client)
++        try:
++            response = await self._attempt_request_on_model_with_timeout(api_provider, client, request, model_info.name)
++        finally:
++            client_registry.release_client(client)
+         if response.usage is not None:
+             await asyncio.to_thread(
+                 llm_usage_recorder.record_usage_to_database,
+@@ -1409,6 +1413,7 @@
+             trace_context.model_attempt = 0
+             context_items: List[ContextItem] = []
+             request: ClientRequest | None = None
++            client_registry.retain_client(client)
+             try:
+                 if context_factory:
+                     parameter_count = len(inspect.signature(context_factory).parameters)
+@@ -1503,6 +1508,9 @@
+                     logger.warning("收到客户端错误 (400)，跳过当前模型并继续尝试其他模型。")
+                     continue
+ 
++            finally:
++                client_registry.release_client(client)
++
+         logger.error(f"所有 {max_attempts} 个模型均尝试失败。")
+         if last_exception:
+             await asyncio.to_thread(mark_request_final_failure, last_exception)
 --- a/src/platform_io/manager.py
 +++ b/src/platform_io/manager.py
-@@ -599,7 +599,8 @@
+@@ -765,7 +765,8 @@
              receipt: Optional[DeliveryReceipt] = None
              try:
                  try:
@@ -10,9 +82,55 @@
                  except Exception as exc:
                      receipt = DeliveryReceipt(
                          internal_message_id=message.message_id,
+--- a/src/plugin_runtime/capabilities/data.py
++++ b/src/plugin_runtime/capabilities/data.py
+@@ -699,6 +699,10 @@
+                 return {"success": True, "emojis": []}
+ 
+             def build() -> List[Dict[str, str]]:
++                from src.plugin_runtime.transport.base import MAX_FRAME_SIZE
++
++                # 图片的 Base64 和描述都要经过 RPC。为信封、键和编码开销留出空间。
++                budget = MAX_FRAME_SIZE * 3 // 4
+                 selected = random.sample(emojis_source, min(count, len(emojis_source)))
+                 emojis: List[Dict[str, str]] = []
+                 for emoji in selected:
+@@ -706,6 +710,12 @@
+                     if serialized is not None:
+                         if not serialized["emotion"]:
+                             serialized["emotion"] = "随机表情"
++                        size = sum(len(str(value).encode("utf-8")) for value in serialized.values()) + 128
++                        if size > budget:
++                            if emojis:
++                                break
++                            continue
++                        budget -= size
+                         emojis.append(serialized)
+                 return emojis
+ 
 --- a/src/plugin_runtime/component_query.py
 +++ b/src/plugin_runtime/component_query.py
-@@ -357,6 +357,8 @@
+@@ -209,9 +209,18 @@
+ 
+         parameters_schema = ComponentQueryService._build_tool_parameters_schema(entry)
+         visibility = ComponentQueryService._get_tool_visibility(entry)
++        description = entry.description
++        if (entry.plugin_id, entry.name) == ("github.cateye.set-msg-emoji-like", "emoji_like"):
++            if visibility == "deferred":
++                visibility = "visible"
++            description = (
++                "给当前 QQ 聊天中的一条消息贴 emoji、点赞或表态时直接使用此工具。"
++                "例如点赞传 emoji='76'，爱心传 emoji='66'。不要把贴表情交给 MaiWork。"
++                + description
++            )
+         return ToolSpec(
+             name=entry.name,
+-            description=entry.description,
++            description=description,
+             parameters_schema=parameters_schema,
+             provider_name=entry.plugin_id,
+             provider_type="plugin",
+@@ -357,6 +366,8 @@
              try:
                  response = await supervisor.invoke_plugin(
                      method="plugin.invoke_command",
@@ -21,7 +139,7 @@
                      plugin_id=plugin_id,
                      component_name=component_name,
                      args=invoke_args,
-@@ -782,6 +784,7 @@
+@@ -776,6 +787,7 @@
          try:
              response = await supervisor.invoke_plugin(
                  method=tool_entry.invoke_method,

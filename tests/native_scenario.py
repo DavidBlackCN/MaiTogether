@@ -42,6 +42,15 @@ async def run(work):
                 entered.set();await release.wait()
             if action=='get_login_info': data={'user_id':faults['account'],'nickname':'test'}
             elif action=='get_version_info': data={'app_name':faults.get('client', 'SnowLuma'),'app_version':'2.4.0'}
+            elif action=='get_supported_actions':
+                data={'actions': ['get_group_info','_get_group_notice','get_emoji_likes','get_msg',
+                                  'set_msg_emoji_like','send_poke','send_group_msg','send_msg',
+                                  'send_qzone_msg','set_group_ban','unreviewed_extension']}
+            elif action=='_get_group_notice': data=[]
+            elif action=='get_group_msg_history' and 'rows' in faults:
+                data={'messages':faults['rows']}
+            elif action=='get_msg' and params['message_id']==-2410 and 'rows' in faults:
+                data=faults['rows'][0]
             elif action=='get_msg': data={'message_id':params['message_id'],'message_type':'group',
                 'group_id':987654321,'user_id':10001,'message_seq':0 if faults['bad_receipt'] else 1,
                 'message':[{'type':'text','data':{'text':'test'}}]}
@@ -54,6 +63,13 @@ async def run(work):
                 writes.append({'action':action,'params':params})
                 data={'message_id':-100-len(writes), 'file_id':'fixture-file', 'tid':'fixture-post'}
                 if faults['drop']==action: continue
+                if action in ('send_group_msg','send_msg') and 'delayed' in faults:
+                    faults['rows']=[dict(message_type='group', group_id=987654321,
+                        user_id=123456789, time=int(time.time()), message_seq=i+1,
+                        message_id=-2410-i, message=params['message']) for i in range(faults.pop('delayed'))]
+                    await ws.send_json(dict(status='failed',retcode=1,echo=body['echo'],
+                        message='send group message rejected: result=241 err='))
+                    continue
             await ws.send_json({'status':'ok','retcode':0,'data':data,'echo':body['echo']})
         return ws
     app=web.Application(); app.router.add_get('/',ws_handler)
@@ -93,6 +109,8 @@ async def run(work):
         if os.environ.get('MAIWEAVE_SMOKE') == '1':
             configs['maiweave']['life']['schedule_enabled'] = False
     if os.environ.get('POST_PROCESSING_TEST') == '1':
+        configs['adapter']['client']['client_type'] = 'auto'
+        configs['adapter']['chat_abilities']['enable_emoji_like_tool'] = False
         cateye_version = json.loads((work / 'plugins/post_processing/_manifest.json').read_bytes())['version']
         configs['post_processing'] = {'plugin': {'enabled': True, 'config_version': cateye_version},
             'response_splitter': {'enable': '关闭', 'yield_to_other_plugins': True, 'final_newline_action': '保持原样'},
@@ -298,6 +316,9 @@ async def run(work):
         assert len(writes)==before
         cases.append('original_cateye_and_native_reaction_mute_no_writes')
         assert (await probe('api','get_msg',{'message_id':-999}))['success']
+        notice = await call(ADAPTER,'api_action_get_group_notice', {'params':{'group_id':987654321}})
+        assert notice['status']=='ok' and notice['data']==[] and '_get_group_notice' in all_calls, notice
+        cases.append('snowluma_notice_api_is_read_only_while_muted')
         for action in ('send_packet','.handle_quick_operation','get_credentials','new_unknown_action'):
             assert not (await probe('api',action,{}))['success'],action
         cases.append('readonly_survives_unknown_and_sensitive_denied')
@@ -443,6 +464,16 @@ async def run(work):
         assert len(writes)==before+1
         assert get_policy().audit[-1]['state']=='unknown'
         cases.append('unconfirmed_group_delivery_unknown_no_retry')
+        for matches, state in ((1, 'confirmed'), (2, 'unknown')):
+            before=len(writes)
+            faults['delayed']=matches
+            reply=await probe('api','send_group_msg', {'group_id':987654321,
+                 'message':[{'type':'text','data':{'text':f'delayed-{matches}'}}]})
+            assert len(writes)==before+1 and 'rows' in faults, reply
+            del faults['rows']
+            assert reply['success'] == (matches==1), reply
+            assert get_policy().audit[-1]['state']==state, get_policy().audit[-1]
+        cases.append('snowluma_delayed_unique_or_ambiguous_without_retry')
         before=len(writes)
         results=await asyncio.gather(*(probe('api') for _ in range(8)))
         assert all(r['success'] for r in results),results
