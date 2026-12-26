@@ -1,9 +1,8 @@
 """One configured life backend for external behavior checks."""
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import asyncio
 
-from .context import provider_request
+from .context import invoke_provider
 WEAVE_PLUGIN = 'ilworkcn.maiweave'
 WEAVE_API = 'evaluate_behavior'
 
@@ -98,23 +97,18 @@ class LifeProvider:
             raise RuntimeError('LIFE_PROVIDER_MISSING')
         scope = weave_scope(request) if self.protocol == 'maiweave_behavior_v1' else None
         args = {'behavior': WEAVE_BEHAVIOR[scope]} if scope else {}
-        token = provider_request.set(request)
-        try:
-            entry = self._entry(supervisor, request['stream_id'])
-            envelope = await asyncio.wait_for(supervisor.invoke_api(
-                self.plugin_id, entry.handler_name, args, timeout_ms=150), .15)
-            if (manager._get_supervisor_for_plugin(self.plugin_id) is not supervisor
-                    or self._entry(supervisor, request['stream_id']) is not entry):
-                raise RuntimeError('LIFE_PROVIDER_CHANGED')
-            payload = envelope.payload
-            if envelope.error or not isinstance(payload, dict) or payload.get('success') is not True:
-                raise RuntimeError('LIFE_PROVIDER_FAILED')
-            result = payload.get('result')
-            if self.protocol == 'decision_v1':
-                return validate_result(result)
-            return weave_decision(result, scope, self.max_age_seconds)
-        finally:
-            provider_request.reset(token)
+        entry = self._entry(supervisor, request['stream_id'])
+        envelope = await invoke_provider(supervisor, self.plugin_id, entry.handler_name, args, request)
+        if (manager._get_supervisor_for_plugin(self.plugin_id) is not supervisor
+                or self._entry(supervisor, request['stream_id']) is not entry):
+            raise RuntimeError('LIFE_PROVIDER_CHANGED')
+        payload = envelope.payload
+        if envelope.error or not isinstance(payload, dict) or payload.get('success') is not True:
+            raise RuntimeError('LIFE_PROVIDER_FAILED')
+        result = payload.get('result')
+        if self.protocol == 'decision_v1':
+            return validate_result(result)
+        return weave_decision(result, scope, self.max_age_seconds)
 
 
 def weave_decision(result, scope, max_age_seconds):

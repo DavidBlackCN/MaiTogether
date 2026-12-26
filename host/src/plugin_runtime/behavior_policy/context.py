@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Dict
+import asyncio
 import re
 import secrets
 import time
@@ -39,6 +40,17 @@ runner_call: ContextVar[Dict[str, Any] | None] = ContextVar('behavior_runner', d
 TRANSPORT_KEY = '_maitogether'
 CHAT_SENDS = frozenset(('send.text', 'send.image', 'send.emoji', 'send.hybrid', 'send.forward'))
 RESULT_WINDOW = 600
+PROVIDER_TIMEOUT_MS = 500
+
+
+async def invoke_provider(supervisor, plugin, handler, args, request):
+    """Bound one policy RPC including runner queueing. Never retry a quota decision."""
+    token = provider_request.set(request)
+    try:
+        async with asyncio.timeout(PROVIDER_TIMEOUT_MS / 1000):
+            return await supervisor.invoke_api(plugin, handler, args, timeout_ms=PROVIDER_TIMEOUT_MS)
+    finally:
+        provider_request.reset(token)
 
 
 def host_payload(component, args, reference, control):

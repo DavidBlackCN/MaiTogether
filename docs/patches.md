@@ -1,6 +1,6 @@
 # 补丁范围
 
-MaiTogether 修改 **11 个 Host 官方文件、5 个 QQ 连接器官方文件**。调用来源、生活状态和权限判断由 MaiTogether 自己的模块处理。
+MaiTogether 修改 **14 个 Host 官方文件、5 个 QQ 连接器官方文件**。调用来源、生活状态和权限判断由 MaiTogether 自己的模块处理。
 
 ## Host
 
@@ -8,6 +8,7 @@ MaiTogether 修改 **11 个 Host 官方文件、5 个 QQ 连接器官方文件**
 
 | 文件 | 作用 |
 | --- | --- |
+| `common/logger.py` | WebUI 日志连接表尚未初始化时跳过推送，避免日志异常中断记忆服务启动 |
 | `plugin_runtime/capabilities/registry.py` | 注册发送检查及发送结果接口 |
 | `plugin_runtime/host/capability_service.py` | 校验调用来源和原会话标记，逐次记录聊天消息的发送结果 |
 | `plugin_runtime/host/supervisor.py` | 记录一次真实调用的起止 |
@@ -15,7 +16,9 @@ MaiTogether 修改 **11 个 Host 官方文件、5 个 QQ 连接器官方文件**
 | `plugin_runtime/component_query.py` | 从命令和工具入口记录发送者、目标会话，让已启用的 Cateye 表情回应工具直接出现在工具列表 |
 | `plugin_runtime/capabilities/data.py` | 按传输大小限制随机表情包的单批返回量 |
 | `llm_models/model_client/base_client.py` | 配置重载后，等使用旧客户端的请求结束再关闭连接 |
-| `llm_models/utils_model.py` | 在模型请求和重试期间记录客户端的使用情况，退出时释放 |
+| `llm_models/utils_model.py` | 跟踪模型客户端的使用情况，退出时释放。回复模型明确返回安全拦截时停止重试和切换模型 |
+| `llm_models/model_client/openai_client.py` | 流式响应保留拒答标记和内容过滤状态，空响应也能区分过滤和普通失败 |
+| `chat/replyer/maisaka_generator_base.py` | 首次生成、推理续写和创意翻译返回后，用 `llm_models/reply_guard.py` 检查拒答片段和上游报错正文。命中后结束本轮回复，不触发智能分段或空回复补发 |
 | `platform_io/manager.py` | 检查标准消息发送 |
 | `plugin_runtime/host/hook_dispatcher.py` | 处理 MaiWork 的提及状态和进度命令、MaiWeave 的日常自拍请求和胼胝体的再审信号。Hook 熔断时报告失败 |
 | `maisaka/reasoning_engine.py` | 对即时请求展示已启用的专用工具。执行 MaiWork 派单前，将模型返回的编号还原后与本轮收到的消息核对，排除旧消息和专用插件请求 |

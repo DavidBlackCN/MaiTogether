@@ -12,10 +12,12 @@ import secrets
 import time
 
 from .actions import MESSAGE_TARGET, category, fingerprint, text_digest
-from .context import contexts, current, outbound, provider_request, live
+from .context import contexts, current, invoke_provider, outbound, provider_request, live
 from .life import LifeProvider, is_chat_source
 
 ADAPTER = 'maibot-team.snowluma-adapter'
+# Two serial provider checks plus routing, inside SnowLuma's 2 s capability RPC.
+FINAL_TIMEOUT_SECONDS = 1.2
 PROVIDERS = {
     'hush': 'davidblackcn.maibot-maihush-plugin',
     'identity': 'davidblackcn.maibot-maiidentity-plugin',
@@ -126,12 +128,7 @@ class BehaviorPolicy:
         supervisor = self.manager._get_supervisor_for_plugin(plugin)
         if supervisor is None:
             raise RuntimeError('BEHAVIOR_PROVIDER_MISSING:' + name)
-        token = provider_request.set(request)
-        try:
-            envelope = await asyncio.wait_for(supervisor.invoke_api(
-                plugin, 'evaluate_behavior', {}, timeout_ms=150), .15)
-        finally:
-            provider_request.reset(token)
+        envelope = await invoke_provider(supervisor, plugin, 'evaluate_behavior', {}, request)
         result = envelope.payload.get('result')
         if envelope.error or not envelope.payload.get('success') or not isinstance(result, dict):
             raise RuntimeError('BEHAVIOR_PROVIDER_FAILED:' + name)
@@ -181,6 +178,18 @@ class BehaviorPolicy:
         state = supervisor._message_gateway_states.get(ADAPTER, {}).get('snowluma_gateway')
         return state if state and state.ready and state.metadata.get('behavior_contract') == 1 else None
 
+    @staticmethod
+    @contextmanager
+    def _stage(entry, name):
+        start = time.monotonic()
+        try:
+            yield
+        except BaseException:
+            entry['failed_stage'] = name
+            raise
+        finally:
+            entry['stage_ms'][name] = round((time.monotonic() - start) * 1000, 3)
+
     def _record(self, entry, state, reason=''):
         entry['state'] = state
         if 'results' in entry:
@@ -193,8 +202,12 @@ class BehaviorPolicy:
             source = entry.get('origin', {})
             event.update(action=entry.get('action'), plugin=source.get('plugin'), source=source.get('kind'),
                          reply_context=bool(source.get('_reply_stream')))
+        if 'stage_ms' in entry and state in ('permitted', 'denied', 'not_submitted'):
+            event['stage_ms'] = entry['stage_ms'].copy()
+            if 'failed_stage' in entry:
+                event['failed_stage'] = entry['failed_stage']
         self.audit.append(event)
-        if state in ('denied','unknown','failed'):
+        if state in ('denied','unknown','failed') or (state == 'permitted' and event['final_ms'] >= 150):
             logging.getLogger('behavior_control').info('%s', json.dumps(event, ensure_ascii=False))
         return dict(allowed=state == 'permitted', state=state, reason=reason, action_id=entry['id'])
 
@@ -261,19 +274,22 @@ class BehaviorPolicy:
         entry['state'] = 'checking'
         entry['checking_at'] = time.monotonic()
         entry['provider_calls'] = 0
+        entry['stage_ms'] = {}
         if entry['category'] == 'management' and (entry['authority'] is None
                 or not live(entry['authority'], time.monotonic())):
             return self._record(entry, 'denied', 'BEHAVIOR_AUTHORITY_EXPIRED')
         request = {k: entry[k] for k in ('id', 'route', 'stream_id', 'category', 'action', 'origin',
                                         'text_digest', 'message_id')}
         try:
-            async with asyncio.timeout(.3):
+            async with asyncio.timeout(FINAL_TIMEOUT_SECONDS):
                 # Recheck target policy after queueing. Never call the adapter here.
-                await self._adapter_route({'route': entry['route'], 'connection': entry['connection']})
+                with self._stage(entry, 'route'):
+                    await self._adapter_route({'route': entry['route'], 'connection': entry['connection']})
                 names = ['identity'] if entry['category'] == 'management' else entry['providers']
                 for name in names:
                     entry['provider_calls'] += 1
-                    result = await self._provider(name, request)
+                    with self._stage(entry, name):
+                        result = await self._provider(name, request)
                     if result['decision'] == 'deny':
                         return self._record(entry, 'denied', name + ':' + result.get('reason', 'policy'))
         except asyncio.CancelledError:
@@ -334,7 +350,7 @@ class BehaviorPolicy:
         request = dict(id=contexts.generation + ':' + secrets.token_hex(16), route=route,
             stream_id=stream, category='social', action='platform.message', origin=origin,
             message_id=message.message_id, text_digest='')
-        async with asyncio.timeout(.3):
+        async with asyncio.timeout(FINAL_TIMEOUT_SECONDS):
             for name in target['providers']:
                 result = await self._provider(name, request)
                 if result['decision'] == 'deny':

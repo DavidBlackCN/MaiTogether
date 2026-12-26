@@ -67,7 +67,7 @@ async def test_custom_backend_uses_registered_handler_and_internal_context():
         'plugin_id': 'test.other', 'api': 'life_state', 'protocol': 'decision_v1'}))
     p.manager = manager
     assert (await p._provider('life', REQUEST))['decision'] == 'allow'
-    assert calls == [('test.other', 'handler', {}, 150, REQUEST)]
+    assert calls == [('test.other', 'handler', {}, 500, REQUEST)]
     assert provider_request.get() is None
 
 

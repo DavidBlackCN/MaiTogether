@@ -69,7 +69,9 @@ python tools/run_native.py --native-chat --workspace .. --host ../control-build/
 python tools/run_native.py --life-provider --workspace .. --host ../control-build/host --adapter ../control-build/adapter
 ```
 
-`--native-chat` 检查消息仍进入官方聊天、记忆处理入口，同时睡眠会阻止对外动作。它不验证真实模型的理解与生成效果。
+`--native-chat` 检查消息接收、记忆初始化和睡眠期间的发送限制。测试还会模拟流式拒答、被过滤的部分正文和安全警告，验证拦截发生在分段前，并核对普通回复和空回复的处理。模型输出和 QQ 回执均由本地测试提供。
+
+单独运行单元测试时，把环境变量 `MAITOGETHER_TEST_HOST` 指向刚构建的 `host/` 绝对路径，再执行 `python -m pytest tests -q`。未指定时，依赖完整宿主的回复拦截测试会跳过。`tools/validate.py` 会自动设置这个变量。
 
 联测时传入 `--maiweave <原版源码目录>` 和可选的 `--maiwork <原版源码目录>`。加 `--maiweave-smoke` 可用未经测试探针改写的 MaiWeave 检查加载与公开 API。MaiWork 始终使用原版。升级时先审查上游最新提交，更新 [社区插件版本](../locks/community-plugins.json)，再用干净检出运行联测。MaiWeave 上游接口测试可用 `python tools/test_maiweave.py --source <原版源码目录> --output <新目录>` 单独运行。
 

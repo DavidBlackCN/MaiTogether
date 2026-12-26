@@ -210,9 +210,13 @@ async def run(work):
     from src.A_memorix.host_service import a_memorix_host_service
     try:
         # The full Host starts memory at boot. Finish its cold index build before timing sends.
-        await a_memorix_host_service.start()
-        if a_memorix_host_service._startup_task is not None:
-            await a_memorix_host_service._startup_task
+        if os.environ.get('MAIBOT_NATIVE_CHAT_TEST')=='1':
+            from chat_native import memory_during_webui_startup
+            await memory_during_webui_startup(a_memorix_host_service, raw('startup'), cases)
+        else:
+            await a_memorix_host_service.start()
+            if a_memorix_host_service._startup_task is not None:
+                await a_memorix_host_service._startup_task
         await supervisor.start()
         if finance:
             from finance_native import run_cases
@@ -339,6 +343,37 @@ async def run(work):
         await supervisor.reload_plugins([HUSH],reason='isolated-reload')
         assert await probe()
         cases.append('reload_and_unmute_success')
+        # Model a brief queue before the real MaiHush RPC for the second text and image.
+        from unittest.mock import patch
+        invoke = supervisor.invoke_api
+        hush_calls = 0
+        async def queued(plugin_id, component_name, *args, **kwargs):
+            nonlocal hush_calls
+            if plugin_id == HUSH and component_name == 'evaluate_behavior':
+                hush_calls += 1
+                if hush_calls > 1:
+                    await asyncio.sleep(.2)
+            return await invoke(plugin_id, component_name, *args, **kwargs)
+        before = len(writes)
+        audit_before = len(get_policy().audit)
+        png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        with patch.object(supervisor, 'invoke_api', queued):
+            for segment in [{'type':'text','data':'starting'},
+                            {'type':'text','data':'completed'},
+                            {'type':'image','binary_data_base64':png}]:
+                assert (await gateway([segment]))['success']
+        assert hush_calls == 3
+        assert [w['params']['message'][0]['type'] for w in writes[before:]] == ['text','text','image']
+        assert [w['params']['message'][0]['data']['text'] for w in writes[before:before+2]] == ['starting','completed']
+        checked = [a for a in list(get_policy().audit)[audit_before:] if a['state']=='permitted']
+        assert len(checked) == 3 and all(a['stage_ms']['hush'] >= 180 for a in checked[1:])
+        cases.append('queued_hush_continuous_text_and_image_once')
+        before = len(writes)
+        burst = [f'burst-{n}' for n in range(16)]
+        results = await asyncio.gather(*(gateway([{'type':'text', 'data':text}]) for text in burst))
+        assert all(r['success'] for r in results), results
+        assert sorted(w['params']['message'][0]['data']['text'] for w in writes[before:]) == sorted(burst)
+        cases.append('concurrent_gateway_burst_no_duplicates_or_drops')
         mixed=[{'type':'text','data':{'text':'before'}},
             {'type':'file','data':{'file_ref':'fixture','name':'test.txt','url':'http://127.0.0.1/test.txt'}},
             {'type':'text','data':{'text':'after'}}]
@@ -443,12 +478,13 @@ async def run(work):
         before=len(writes)
         slow_provider=policy._provider
         async def timeout_provider(name,request):
-            if name=='life': await asyncio.sleep(.4)
+            if name=='life': await asyncio.sleep(2)
             return await slow_provider(name,request)
         policy._provider=timeout_provider
         try: assert not (await probe('api'))['success']
         finally: policy._provider=slow_provider
         assert len(writes)==before
+        assert policy.audit[-1]['failed_stage']=='life' and policy.audit[-1]['provider_calls']==1
         cases.append('provider_timeout_denies_without_write')
         before=len(writes)
         faults['drop']='send_poke'

@@ -87,6 +87,50 @@ async def test_one_final_check_and_quota_under_concurrency():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('delay,decision,expected', [
+    (.2, 'allow', 'permitted'), (.2, 'deny', 'denied'), (.8, 'allow', 'denied'),
+])
+async def test_hush_latency_and_timeout_no_retry(delay, decision, expected):
+    p = policy()
+    calls = []
+    async def invoke(plugin, handler, args, timeout_ms):
+        calls.append(plugin)
+        assert handler == 'evaluate_behavior' and timeout_ms == 500
+        await asyncio.sleep(delay)
+        result = dict(version=1, decision=decision, reason='group_policy')
+        return SimpleNamespace(error=None, payload=dict(success=True, result=result))
+    async def life(manager, request):
+        return {'version': 1, 'decision': 'allow'}
+    p.life = SimpleNamespace(evaluate=life)
+    p.manager = SimpleNamespace(_get_supervisor_for_plugin=lambda _: SimpleNamespace(invoke_api=invoke))
+    t = await ticket(p)
+    args = {**t, 'connection': 'one', 'digest': 'same'}
+    result = await p.final(ADAPTER, args)
+    assert result['state'] == expected
+    event = p.audit[-1]
+    assert list(event['stage_ms']) == ['route', 'life', 'hush']
+    assert event['stage_ms']['hush'] >= 180
+    if delay > .5:
+        assert event['failed_stage'] == 'hush' and event['reason'].startswith('TimeoutError')
+    elif decision == 'deny':
+        assert event['reason'] == 'hush:group_policy'
+    assert not (await p.final(ADAPTER, args))['allowed']
+    assert calls == ['davidblackcn.maibot-maihush-plugin']
+
+
+@pytest.mark.asyncio
+async def test_timeout_in_final_route_does_not_query_plugins():
+    p = policy()
+    t = await ticket(p)
+    async def timeout(args):
+        raise TimeoutError()
+    p._adapter_route = timeout
+    result = await p.final(ADAPTER, {**t, 'connection': 'one', 'digest': 'same'})
+    assert result['state'] == 'denied'
+    assert p.audit[-1]['failed_stage'] == 'route' and p.audit[-1]['provider_calls'] == 0
+
+
+@pytest.mark.asyncio
 async def test_sleep_before_final_denies_without_consuming_hush():
     p = policy()
     calls = []

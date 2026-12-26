@@ -56,7 +56,7 @@ async def run_cases(values):
             ({'version': 1, 'decision': 'deny', 'reason': 'not_ready'}, 0),
             ({'version': 1, 'decision': 'allow', 'reason': 'state_unknown'}, 0),
             ({'version': 2, 'decision': 'allow', 'reason': 'available'}, 0),
-            ({'version': 1, 'decision': 'allow', 'reason': 'available'}, .5),
+            ({'version': 1, 'decision': 'allow', 'reason': 'available'}, .8),
         ]:
             await c.call(PROBE, 'set_fixture_life', {'result': result, 'delay': delay})
             before = len(c.writes)

@@ -66,7 +66,7 @@ async def test_one_query_of_registered_api(kind, action, message, expected):
         **REQUEST, 'origin': {'kind': kind}, 'action': action, 'message_id': message})
     assert result == {'version': 1, 'decision': 'allow', 'reason': 'available'}
     assert all(call.kwargs['name'] == 'evaluate_behavior' for call in registry.call_args_list)
-    supervisor.invoke_api.assert_awaited_once_with('ilworkcn.maiweave', 'handler', {'behavior': expected}, timeout_ms=150)
+    supervisor.invoke_api.assert_awaited_once_with('ilworkcn.maiweave', 'handler', {'behavior': expected}, timeout_ms=500)
 
 
 @pytest.mark.parametrize('decision,reason', [('defer','busy'), ('defer','farewell'), ('defer','sleeping'),
@@ -128,7 +128,7 @@ async def test_busy_scope_without_reply_tag(chat, plugin, action, expected):
         **REQUEST, 'route':{**REQUEST['route'], 'chat_type':chat}, 'action':action,
         'origin':{'kind':'background', 'plugin':plugin}, 'message_id':'result'})
     assert result['decision'] == expected
-    supervisor.invoke_api.assert_awaited_once_with('ilworkcn.maiweave', 'handler', {'behavior':'proactive'}, timeout_ms=150)
+    supervisor.invoke_api.assert_awaited_once_with('ilworkcn.maiweave', 'handler', {'behavior':'proactive'}, timeout_ms=500)
 
 
 @pytest.mark.parametrize('decision,reason', [

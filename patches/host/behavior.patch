@@ -1,3 +1,56 @@
+--- a/src/chat/replyer/maisaka_generator_base.py
++++ b/src/chat/replyer/maisaka_generator_base.py
+@@ -53,6 +53,7 @@
+     SessionBackedMessage,
+ )
+ from src.maisaka.display.prompt_cli_renderer import PromptCLIVisualizer
++from src.llm_models.reply_guard import ReplyBlocked, check_generated_reply
+ from src.llm_models.request_privacy import request_snapshots_suppressed
+ from src.maisaka.scenes.base import ChatScene
+ from src.maisaka.scenes.factory import get_scene, get_session_scene
+@@ -702,6 +703,7 @@
+             context_factory=continuation_context_factory,
+             options=generation_options,
+         )
++        check_generated_reply(continued_result)
+         continued_result.generation_attempts = (
+             *(
+                 replace(attempt, workflow_purpose="replyer.reasoning_initial")
+@@ -881,6 +883,7 @@
+             context_factory=translation_context_factory,
+             options=replace(generation_options, model_name=model_name, tool_options=None),
+         )
++        check_generated_reply(translated)
+         return translated, items
+ 
+     def generation_dependencies(self, model_info: Optional[ModelInfo]) -> Tuple[str, ...]:
+@@ -1136,6 +1139,7 @@
+                     context_factory=context_factory,
+                     options=generation_options,
+                 )
++                check_generated_reply(generation_result)
+                 aggregate_prompt_tokens += generation_result.prompt_tokens
+                 aggregate_completion_tokens += generation_result.completion_tokens
+                 aggregate_total_tokens += generation_result.total_tokens
+@@ -1248,6 +1252,18 @@
+                     generation_result = translated
+             except HookAbortedError as exc:
+                 return await finalize_abort(exc)
++            except ReplyBlocked as exc:
++                # A terminal provider result must never enter segmentation or empty-reply recovery.
++                result.error_code = "upstream_reply_blocked"
++                result.error_message = str(exc)
++                result.error_details["category"] = exc.category
++                result.metrics = GenerationMetrics(
++                    prompt_ms=prompt_ms,
++                    llm_ms=round((time.perf_counter() - llm_started_at) * 1000, 2),
++                    overall_ms=round((time.perf_counter() - overall_started_at) * 1000, 2),
++                )
++                logger.warning(f"Replyer 已拦截上游异常回复 category={exc.category}，本轮停止发送")
++                return await finalize(False)
+             except Exception as exc:
+                 if isinstance(exc, LLMRequestError):
+                     logger.error(f"Maisaka 回复器调用失败: {exc}")
 --- a/src/llm_models/model_client/base_client.py
 +++ b/src/llm_models/model_client/base_client.py
 @@ -558,6 +558,8 @@
@@ -37,9 +90,53 @@
  
      def _take_cached_clients(
          self,
+--- a/src/llm_models/model_client/openai_client.py
++++ b/src/llm_models/model_client/openai_client.py
+@@ -1077,6 +1077,7 @@
+         self.content_buffer = io.StringIO()
+         self.tool_call_states: Dict[int, _StreamedToolCallState] = {}
+         self.finish_reason: str | None = None
++        self.refused = False
+         self.model_name: str | None = None
+         self._using_native_reasoning = False
+ 
+@@ -1099,6 +1100,8 @@
+         Args:
+             delta: 当前增量对象。
+         """
++        if getattr(delta, "refusal", None):
++            self.refused = True
+         self._process_reasoning_delta(delta)
+         self._process_tool_call_delta(delta)
+ 
+@@ -1208,6 +1211,8 @@
+                 )
+ 
+         raw_data = {"model": self.model_name} if self.model_name else None
++        if self.refused or self.finish_reason == "content_filter":
++            raw_data = {**(raw_data or {}), "finish_reason": self.finish_reason, "refusal": self.refused}
+         if not content and not reasoning_content and not tool_calls:
+             raise EmptyResponseException(raw_data)
+         return _build_portable_api_response(
 --- a/src/llm_models/utils_model.py
 +++ b/src/llm_models/utils_model.py
-@@ -572,7 +572,11 @@
+@@ -25,6 +25,7 @@
+ )
+ from src.config.config import config_manager
+ from src.config.model_configs import APIProvider, ModelInfo, TaskConfig
++from src.llm_models.reply_guard import ReplyBlocked, check_reply_error, check_reply_status
+ from src.llm_models.exceptions import (
+     EmptyResponseException,
+     LLMTaskTimeoutError,
+@@ -555,6 +556,7 @@
+                 session_id=self._resolve_effective_session_id(session_id),
+                 time_cost=time_cost,
+             )
++        check_reply_status(self.request_type, response.raw_data)
+         return self._build_generation_result(
+             response,
+             model_info.name,
+@@ -572,7 +574,11 @@
          api_provider = TempMethodsLLMUtils.get_provider_by_name(model_info.api_provider)
          client = await client_registry.get_client_class_instance_async(api_provider)
          started = time.time()
@@ -52,7 +149,31 @@
          if response.usage is not None:
              await asyncio.to_thread(
                  llm_usage_recorder.record_usage_to_database,
-@@ -1409,6 +1413,7 @@
+@@ -1117,6 +1123,7 @@
+                     response.request_snapshot = await asyncio.to_thread(active_request.detached_snapshot)
+                 return response
+             except EmptyResponseException as e:
++                check_reply_error(self.request_type, e)
+                 await ensure_attempt_snapshot(e)
+                 # 空回复：通常为临时问题，单独记录并重试
+                 original_error_info = self._get_original_error_info(e)
+@@ -1191,6 +1198,7 @@
+                 await asyncio.sleep(api_provider.retry_interval)
+ 
+             except RespNotOkException as e:
++                check_reply_error(self.request_type, e)
+                 await ensure_attempt_snapshot(e)
+                 original_error_info = self._get_original_error_info(e)
+                 task_display = self.request_type or "未知任务"
+@@ -1264,6 +1272,7 @@
+                 raise ModelAttemptFailed(f"模型 '{model_info.name}' 遇到硬错误", original_exception=e) from e
+ 
+             except RespParseException as e:
++                check_reply_error(self.request_type, e)
+                 await ensure_attempt_snapshot(e)
+                 original_error_info = self._get_original_error_info(e)
+                 retry_remain -= 1
+@@ -1409,6 +1418,7 @@
              trace_context.model_attempt = 0
              context_items: List[ContextItem] = []
              request: ClientRequest | None = None
@@ -60,7 +181,17 @@
              try:
                  if context_factory:
                      parameter_count = len(inspect.signature(context_factory).parameters)
-@@ -1503,6 +1508,9 @@
+@@ -1468,6 +1478,9 @@
+                     request_started_at=datetime.fromtimestamp(trace_context.current_attempt_started_at),
+                 )
+ 
++            except ReplyBlocked:
++                self._adjust_model_usage(model_info.name, usage_penalty_delta=-1)
++                raise
+             except (OperationAbortedError, asyncio.CancelledError) as e:
+                 self._adjust_model_usage(model_info.name, usage_penalty_delta=-1)
+                 if self.request_type.startswith("maisaka."):
+@@ -1503,6 +1516,9 @@
                      logger.warning("收到客户端错误 (400)，跳过当前模型并继续尝试其他模型。")
                      continue
  

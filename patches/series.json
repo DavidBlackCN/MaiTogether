@@ -9,6 +9,7 @@
       "host": {
         "patch": "patches/host/common.patch",
         "files": [
+          "src/common/logger.py",
           "src/plugin_runtime/capabilities/registry.py",
           "src/plugin_runtime/host/capability_service.py",
           "src/plugin_runtime/host/supervisor.py",
@@ -34,6 +35,8 @@
       "host": {
         "patch": "patches/host/behavior.patch",
         "files": [
+          "src/chat/replyer/maisaka_generator_base.py",
+          "src/llm_models/model_client/openai_client.py",
           "src/platform_io/manager.py",
           "src/plugin_runtime/component_query.py",
           "src/plugin_runtime/host/hook_dispatcher.py",
@@ -43,7 +46,8 @@
           "src/maisaka/reasoning_engine.py"
         ],
         "modules": [
-          "src/plugin_runtime/behavior_policy/platform.py"
+          "src/plugin_runtime/behavior_policy/platform.py",
+          "src/llm_models/reply_guard.py"
         ]
       },
       "adapter": {

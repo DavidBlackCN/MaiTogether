@@ -1,3 +1,41 @@
+--- a/src/common/logger.py
++++ b/src/common/logger.py
+@@ -212,12 +212,14 @@
+ def _has_log_subscribers() -> bool:
+     """日志 WebSocket 尚未加载或没有订阅者时，跳过推送。"""
+     logs_ws = sys.modules.get("src.webui.logs_ws")
+-    if logs_ws is not None and logs_ws.active_connections:
++    # Python registers modules in sys.modules before their connection tables exist.
++    if getattr(logs_ws, "active_connections", None):
+         return True
+     manager_module = sys.modules.get("src.webui.routers.websocket.manager")
+-    if manager_module is None:
++    manager = getattr(manager_module, "websocket_manager", None)
++    if manager is None:
+         return False
+-    for connection in manager_module.websocket_manager.connections.values():
++    for connection in tuple(manager.connections.values()):
+         if "logs:main" in connection.subscriptions:
+             return True
+     return False
+@@ -278,8 +280,6 @@
+ 
+     def emit(self, record):
+         """发送日志到 WebSocket 客户端"""
+-        if not _has_log_subscribers():
+-            return
+         target_loop = self.loop
+         if not self._initialized or target_loop is None:
+             return
+@@ -287,6 +287,8 @@
+             return
+ 
+         try:
++            if not _has_log_subscribers():
++                return
+             event_dict = record.msg if isinstance(record.msg, dict) else None
+             if event_dict is not None:
+                 message = event_dict.get("event", "")
 --- a/src/plugin_runtime/capabilities/registry.py
 +++ b/src/plugin_runtime/capabilities/registry.py
 @@ -17,6 +17,12 @@
